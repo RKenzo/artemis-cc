@@ -157,3 +157,4 @@ Regras de import (verificadas em `pyproject.toml` e testes):
 
 ## Armadilhas (aprendidas pelo pipeline)
 - Ao adicionar ou trocar provider de LLM, grepe todo construtor que recebe `model_name=` (ex.: `VisualStepSummarizer`, `HistoryChunker`, `ModelEndpoint`) e repasse `provider=` explicitamente: o default é `"google"` e falha calado.
+- Ao criar flag/env que muda credencial ou cobrança de um provider, atualize no mesmo diff o texto da probe de credenciais (`credentials_probe.py`: título, summary, hint) e o `mcp_server/tools/diagnose.py`; o `doctor` não pode afirmar o modo oposto ao ativo.
