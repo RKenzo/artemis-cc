@@ -884,3 +884,41 @@ def test_optional_nodes_are_expanded_only_when_overridden():
     assert config.planner_validation.fallback.model == "haiku"
     assert config.validator_pixel_safety_net is None
     assert "history_analyzer" not in expanded
+
+
+def test_bundled_artemis_jsonc_matches_repo_copy():
+    """The wheel copy and config/ copy of artemis.jsonc must stay identical."""
+    bundled = ROOT_DIR / "artemis" / "resources" / "config" / "artemis.jsonc"
+    assert (CONFIG_DIR / "artemis.jsonc").read_text(encoding="utf-8") == bundled.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_claude_code_config_file_parses_into_llm_and_agent_config(monkeypatch):
+    """config/artemis.claude-code.jsonc runs every node and helper on claude_code."""
+    from artemis.config.llm import parse_llm_config
+
+    path = CONFIG_DIR / "artemis.claude-code.jsonc"
+    monkeypatch.setenv("ARTEMIS_ARTEMIS_JSONC", str(path))
+
+    llm_cfg = parse_llm_config()
+    agent_cfg = load_agent_config()
+
+    assert llm_cfg.operator.provider == "claude_code"
+    assert llm_cfg.operator.model == "sonnet"
+    assert llm_cfg.operator.fallback.model == "haiku"
+    assert (llm_cfg.planner.model, llm_cfg.planner.fallback.model) == ("opus", "sonnet")
+    assert (llm_cfg.checker.model, llm_cfg.checker.fallback.model) == ("opus", "sonnet")
+    assert llm_cfg.get_utils("object_detector").provider == "claude_code"
+    assert llm_cfg.get_utils("hopper").model == "sonnet"
+    assert llm_cfg.planner_validation is not None
+    assert llm_cfg.planner_validation.model == "haiku"
+    assert llm_cfg.validator_pixel_safety_net is not None
+    assert not llm_cfg.log_analyzer.enable_grounding
+    assert not llm_cfg.diagnoser_expert.enable_grounding
+    nodes = [getattr(llm_cfg, name) for name in LLMConfig.model_fields if name != "utils"]
+    assert all(n is None or n.provider == "claude_code" for n in nodes)
+    assert agent_cfg.flash.step_summarizer.provider == "claude_code"
+    assert agent_cfg.flash.step_summarizer.model == "haiku"
+    assert agent_cfg.memory.chunking.provider == "claude_code"
+    assert agent_cfg.memory.chunking.model == "haiku"

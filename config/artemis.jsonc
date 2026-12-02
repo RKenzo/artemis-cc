@@ -45,6 +45,14 @@
       "provider": "openai",
       "model": "llama3.2-vision",
       "fallback": { "provider": "openai", "model": "llama3.2-vision" }
+    },
+    // Claude subscription via the local `claude` CLI (no API key). Informative:
+    // the full mode (opus on planner/checker, haiku helpers) lives in
+    // config/artemis.claude-code.jsonc, enabled with ARTEMIS_ARTEMIS_JSONC.
+    "claude-code": {
+      "provider": "claude_code",
+      "model": "sonnet",
+      "fallback": { "provider": "claude_code", "model": "haiku" }
     }
   },
 
