@@ -34,6 +34,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
 
@@ -78,6 +79,8 @@ CLI_NOT_FOUND_MESSAGE = f"Claude Code CLI '{CLAUDE_BINARY}' not found on PATH"
 CLI_NOT_LOGGED_IN_MESSAGE = "Claude Code CLI is not logged in; run `claude auth login`"
 
 _FORCED_TOOL_CHOICES = ("any", "required")
+
+_SUPPORTED_PART_TYPES = ("text", "image", "image_url")
 
 
 class ClaudeCodeError(Exception):
@@ -209,11 +212,11 @@ class ChatClaudeCode(BaseChatModel):
             **kwargs,
         )
 
-    def _build_command(self, system: str, tools: list[dict], tool_choice: Any) -> list[str]:
+    def _build_command(self, system_file: str, tools: list[dict], tool_choice: Any) -> list[str]:
         binary = shutil.which(CLAUDE_BINARY)
         if binary is None:
             raise ClaudeCodeError(CLI_NOT_FOUND_MESSAGE, status_code=401)
-        cmd = [binary, *_BASE_ARGS, "--model", self.model, "--system-prompt", system]
+        cmd = [binary, *_BASE_ARGS, "--model", self.model, "--system-prompt-file", system_file]
         if tools:
             names = [_tool_spec(t)["name"] for t in tools]
             calls: dict[str, Any] = {
@@ -267,6 +270,11 @@ class ChatClaudeCode(BaseChatModel):
                 continue
             pending.append(f"\n\n{_label(message)}\n")
             for part in _content_parts(message.content):
+                if isinstance(part, dict) and part.get("type") not in _SUPPORTED_PART_TYPES:
+                    raise ClaudeCodeError(
+                        f"Claude Code provider does not accept {part.get('type')} content",
+                        status_code=400,
+                    )
                 image = _image_block(part) if isinstance(part, dict) else None
                 if image is None:
                     pending.append(_part_text(part))
@@ -376,14 +384,28 @@ class ChatClaudeCode(BaseChatModel):
             usage_metadata=usage_metadata,
         )
 
+    @contextlib.contextmanager
     def _prepare(
         self, messages: list[BaseMessage], kwargs: dict
-    ) -> tuple[list[str], bytes, list[str]]:
+    ) -> Iterator[tuple[list[str], bytes, list[str]]]:
+        """Yield ``(cmd, stdin, tool_names)`` with the system prompt in a private temp file.
+
+        The system prompt carries the task goal (possibly credentials), so it never goes
+        on the argv, which other local users can read; the file is created 0600 by
+        ``tempfile`` and removed once the call ends.
+        """
         tools = list(kwargs.get("tools") or [])
-        cmd = self._build_command(
-            self._system_prompt(messages, tools), tools, kwargs.get("tool_choice")
-        )
-        return cmd, self._stdin_payload(messages), [_tool_spec(t)["name"] for t in tools]
+        payload = self._stdin_payload(messages)
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", prefix="artemis-claude-", suffix=".txt", delete=False
+        ) as handle:
+            handle.write(self._system_prompt(messages, tools))
+        try:
+            cmd = self._build_command(handle.name, tools, kwargs.get("tool_choice"))
+            yield cmd, payload, [_tool_spec(t)["name"] for t in tools]
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(handle.name)
 
     def _generate(
         self,
@@ -392,20 +414,20 @@ class ChatClaudeCode(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
-        cmd, payload, tool_names = self._prepare(messages, kwargs)
-        try:
-            proc = subprocess.run(
-                cmd,
-                input=payload,
-                capture_output=True,
-                timeout=self.timeout,
-                env=_child_env(),
-                cwd=tempfile.gettempdir(),
-            )
-        except subprocess.TimeoutExpired:
-            raise TimeoutError(f"Claude Code call timed out after {self.timeout}s") from None
-        except FileNotFoundError:
-            raise ClaudeCodeError(CLI_NOT_FOUND_MESSAGE, status_code=401) from None
+        with self._prepare(messages, kwargs) as (cmd, payload, tool_names):
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    input=payload,
+                    capture_output=True,
+                    timeout=self.timeout,
+                    env=_child_env(),
+                    cwd=tempfile.gettempdir(),
+                )
+            except subprocess.TimeoutExpired:
+                raise TimeoutError(f"Claude Code call timed out after {self.timeout}s") from None
+            except FileNotFoundError:
+                raise ClaudeCodeError(CLI_NOT_FOUND_MESSAGE, status_code=401) from None
         message = self._parse_output(
             proc.stdout.decode("utf-8", errors="replace"),
             tool_names,
@@ -421,27 +443,27 @@ class ChatClaudeCode(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         """Run the CLI asynchronously; the process is killed on timeout or cancellation."""
-        cmd, payload, tool_names = self._prepare(messages, kwargs)
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=_child_env(),
-                cwd=tempfile.gettempdir(),
-            )
-        except FileNotFoundError:
-            raise ClaudeCodeError(CLI_NOT_FOUND_MESSAGE, status_code=401) from None
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(payload), self.timeout)
-        except TimeoutError:
-            raise TimeoutError(f"Claude Code call timed out after {self.timeout}s") from None
-        finally:
-            if proc.returncode is None:
-                with contextlib.suppress(ProcessLookupError):
-                    proc.kill()
-                await proc.wait()
+        with self._prepare(messages, kwargs) as (cmd, payload, tool_names):
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    env=_child_env(),
+                    cwd=tempfile.gettempdir(),
+                )
+            except FileNotFoundError:
+                raise ClaudeCodeError(CLI_NOT_FOUND_MESSAGE, status_code=401) from None
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(payload), self.timeout)
+            except TimeoutError:
+                raise TimeoutError(f"Claude Code call timed out after {self.timeout}s") from None
+            finally:
+                if proc.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        proc.kill()
+                    await proc.wait()
         message = self._parse_output(
             stdout.decode("utf-8", errors="replace"),
             tool_names,

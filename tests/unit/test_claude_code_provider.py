@@ -16,7 +16,10 @@
 
 import asyncio
 import json
+from pathlib import Path
+import stat
 import subprocess
+import sys
 from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -81,12 +84,25 @@ def _cli(monkeypatch):
 
 @pytest.fixture
 def run_cli(monkeypatch):
-    """Patch ``subprocess.run`` to return ``stdout`` and record the call."""
+    """Patch ``subprocess.run`` to return ``stdout`` and record the call.
+
+    The system prompt file only lives during the call, so its path, text and mode are
+    captured inside the fake.
+    """
     calls: list[dict] = []
 
     def install(stdout: bytes, stderr: bytes = b""):
         def fake_run(cmd, **kwargs):
-            calls.append({"cmd": cmd, **kwargs})
+            path = Path(cmd[cmd.index("--system-prompt-file") + 1])
+            calls.append(
+                {
+                    "cmd": cmd,
+                    "system_path": path,
+                    "system": path.read_text(encoding="utf-8"),
+                    "system_mode": stat.S_IMODE(path.stat().st_mode),
+                    **kwargs,
+                }
+            )
             return SimpleNamespace(stdout=stdout, stderr=stderr, returncode=0)
 
         monkeypatch.setattr(claude_code.subprocess, "run", fake_run)
@@ -127,7 +143,7 @@ def test_bind_tools_returns_tool_calls_and_passes_enum_schema(run_cli):
     tool_calls = schema["properties"]["tool_calls"]
     assert tool_calls["items"]["properties"]["name"]["enum"] == ["TapArgs"]
     assert tool_calls["minItems"] == 1
-    system = cmd[cmd.index("--system-prompt") + 1]
+    system = calls[0]["system"]
     assert system.startswith("be precise")
     assert '"name": "TapArgs"' in system
 
@@ -169,6 +185,36 @@ def test_remote_image_url_is_rejected_as_bad_request(run_cli):
         ChatClaudeCode().invoke([HumanMessage(content=content)])
 
     assert err.value.status_code == 400
+
+
+def test_system_prompt_goes_through_private_temp_file_not_argv(run_cli):
+    calls = run_cli(_jsonl(_init(), _result()))
+
+    ChatClaudeCode().invoke([SystemMessage("login joao password S3cr3t!"), HumanMessage("go")])
+
+    call = calls[0]
+    assert "--system-prompt" not in call["cmd"]
+    assert not any("S3cr3t!" in arg for arg in call["cmd"])
+    assert call["system"] == "login joao password S3cr3t!"
+    if sys.platform != "win32":
+        assert call["system_mode"] == 0o600
+    assert not call["system_path"].exists()
+
+
+@pytest.mark.parametrize("part_type", ["audio", "video", "file", "media"])
+def test_unsupported_media_part_is_rejected_as_bad_request(run_cli, part_type):
+    calls = run_cli(_jsonl(_init(), _result()))
+    content = [
+        {"type": "text", "text": "summarize the audio"},
+        {"type": part_type, "base64": "QUJD", "mime_type": "audio/mpeg"},
+    ]
+
+    with pytest.raises(ClaudeCodeError) as err:
+        ChatClaudeCode().invoke([HumanMessage(content=content)])
+
+    assert err.value.status_code == 400
+    assert part_type in str(err.value)
+    assert calls == []
 
 
 def test_history_with_tool_calls_and_tool_results_is_serialized(run_cli):
@@ -278,7 +324,10 @@ async def test_async_timeout_kills_the_process(monkeypatch):
             self.returncode = -9
             return -9
 
+    system_files: list[Path] = []
+
     async def fake_exec(*cmd, **kwargs):
+        system_files.append(Path(cmd[cmd.index("--system-prompt-file") + 1]))
         return SlowProcess()
 
     monkeypatch.setattr(claude_code.asyncio, "create_subprocess_exec", fake_exec)
@@ -287,6 +336,7 @@ async def test_async_timeout_kills_the_process(monkeypatch):
         await ChatClaudeCode(timeout=0.05).ainvoke("hi")
 
     assert killed == [True]
+    assert not system_files[0].exists()
 
 
 @pytest.mark.asyncio
