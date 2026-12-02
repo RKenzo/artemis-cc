@@ -2317,3 +2317,33 @@ def test_capsule_prompt_forbids_band2_coordinates_and_sets_a_length_target():
     assert "Merge homogeneous consecutive actions" in prompt
     assert "one third of the source text" in prompt
     assert "Preserve, don't abstract" in prompt
+
+
+def test_claude_code_chunking_routes_capsules_to_the_configured_provider(monkeypatch):
+    """A claude_code chunking provider builds the capsule lens on claude_code and
+    never borrows a Gemini fallback for it."""
+    from artemis.llm.claude_code import ChatClaudeCode
+
+    monkeypatch.delenv("ARTEMIS_FAKE_LLM", raising=False)
+    mgr = HistoryChunkManager(
+        ctx=SimpleNamespace(
+            llm_config=SimpleNamespace(
+                summarizer=SimpleNamespace(
+                    fallback=SimpleNamespace(provider="google", model="gemini-3.6-flash")
+                )
+            )
+        ),
+        chunking_config=SimpleNamespace(
+            max_steps=12,
+            target_source_tokens=2000,
+            model="haiku",
+            provider="claude_code",
+            max_chunks=8,
+        ),
+    )
+
+    lens = mgr.capsule_service._lens
+    assert lens.has_fallback is False
+    llm = lens._get_llm()
+    assert isinstance(llm, ChatClaudeCode)
+    assert llm.model == "haiku"

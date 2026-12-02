@@ -879,9 +879,10 @@ def get_google_llm(
     thinking_level: str | None = "medium",
     include_thoughts: bool | None = None,
     enable_grounding: bool = False,
+    provider: str = "google",
 ) -> BaseChatModel:
     ep = ModelEndpoint(
-        provider=ModelProvider.GOOGLE,
+        provider=ModelProvider.from_string(provider),
         model_name=model_name,
         temperature=temperature or 0.0,
         timeout_seconds=timeout or 60.0,
