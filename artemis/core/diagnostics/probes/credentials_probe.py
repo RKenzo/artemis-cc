@@ -17,6 +17,7 @@
 """LLM & Multimodal Vision Credentials Readiness Probe."""
 
 import asyncio
+import os
 from typing import Any
 from artemis.config import settings
 from artemis.core.diagnostics.probes.base import BaseProbe
@@ -65,13 +66,22 @@ class LLMCredentialsProbe(BaseProbe):
         if config.operator.provider != "claude_code":
             return None
         ok, message = await asyncio.to_thread(claude_cli_status)
-        use_api_key = api_key_opted_in()
-        active_hint = (
-            "Claude Code (claude -p) drives every agent with ANTHROPIC_API_KEY, billing the "
-            "Anthropic API (ARTEMIS_CLAUDE_CODE_USE_API_KEY=1)."
-            if use_api_key
-            else "Claude Code subscription (claude -p) drives every agent; no API key needed."
-        )
+        opted_in = api_key_opted_in()
+        use_api_key = opted_in and bool(os.environ.get("ANTHROPIC_API_KEY"))
+        if use_api_key:
+            active_hint = (
+                "Claude Code (claude -p) drives every agent with ANTHROPIC_API_KEY, billing the "
+                "Anthropic API (ARTEMIS_CLAUDE_CODE_USE_API_KEY=1)."
+            )
+        elif opted_in:
+            active_hint = (
+                "ARTEMIS_CLAUDE_CODE_USE_API_KEY=1 but ANTHROPIC_API_KEY is not set; "
+                "billing the subscription."
+            )
+        else:
+            active_hint = (
+                "Claude Code subscription (claude -p) drives every agent; no API key needed."
+            )
         actions = [ProbeAction(action_type="hint", label="Provider Active", payload=active_hint)]
         if not ok:
             actions = [
@@ -108,8 +118,6 @@ class LLMCredentialsProbe(BaseProbe):
         )
 
     async def probe(self) -> ProbeResult:
-        import os
-
         from artemis.config.settings import is_placeholder_key
 
         claude_code_result = await self._claude_code_probe()

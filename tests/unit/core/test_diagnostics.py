@@ -550,6 +550,7 @@ async def test_llm_credentials_probe_passes_with_logged_in_claude_code(monkeypat
 @pytest.mark.asyncio
 async def test_llm_credentials_probe_reports_api_key_billing_when_opted_in(monkeypatch):
     monkeypatch.setenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-key")
     monkeypatch.setattr("artemis.config.llm.get_default_llm_config", _claude_code_config)
     monkeypatch.setattr(
         "artemis.llm.claude_code.claude_cli_status",
@@ -563,6 +564,30 @@ async def test_llm_credentials_probe_reports_api_key_billing_when_opted_in(monke
     assert result.summary == "Active (Claude Code, API key)"
     assert "ANTHROPIC_API_KEY" in result.actions[0].payload
     assert "no API key needed" not in result.actions[0].payload
+    assert "sk-test-key" not in str(result.model_dump())
+
+
+@pytest.mark.asyncio
+async def test_llm_credentials_probe_reports_subscription_when_opted_in_without_key(
+    monkeypatch,
+):
+    monkeypatch.setenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", "1")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("artemis.config.llm.get_default_llm_config", _claude_code_config)
+    monkeypatch.setattr(
+        "artemis.llm.claude_code.claude_cli_status",
+        lambda: (True, "Claude Code CLI logged in (claude.ai)"),
+    )
+
+    result = await LLMCredentialsProbe().probe()
+
+    assert result.status == ProbeStatus.PASS
+    assert result.title == "Claude Code CLI (subscription)"
+    assert result.summary == "Active (Claude Code)"
+    assert result.actions[0].payload == (
+        "ARTEMIS_CLAUDE_CODE_USE_API_KEY=1 but ANTHROPIC_API_KEY is not set; "
+        "billing the subscription."
+    )
 
 
 @pytest.mark.asyncio
