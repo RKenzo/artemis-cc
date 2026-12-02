@@ -1,3 +1,16 @@
+<!-- Modified by RKenzo, 2026: add the artemis-cc fork notice, point install and issue links to RKenzo/artemis-cc and drop the upstream Discord links. -->
+
+> **artemis-cc**
+> ARTEMIS on Claude Code: fork of Google's ARTEMIS that runs on your Claude Code instead of the Gemini API.
+>
+> **What changed:** a `claude_code` LLM provider runs every agent through your local `claude` CLI (`claude -p`) on your Claude subscription, with no API key. Enable it with `ARTEMIS_ARTEMIS_JSONC=config/artemis.claude-code.jsonc` (relative to the repo root; a missing file silently falls back to the Gemini config, so use an absolute path when starting from another directory).
+>
+> **Upstream:** [google/artemis](https://github.com/google/artemis)
+>
+> **Independent fork. Not affiliated with or endorsed by Google or Anthropic. ARTEMIS is a Google project; Claude and Claude Code are trademarks of Anthropic.**
+>
+> **Terms of use:** each person runs artemis-cc with their own Claude Code, within [Anthropic's terms of use](https://code.claude.com/docs/en/legal-and-compliance). For use outside those terms, set `ARTEMIS_CLAUDE_CODE_USE_API_KEY=1`: `claude -p` then keeps `ANTHROPIC_API_KEY` from the environment and bills the Anthropic API (see `.env.example`).
+
 <p align="center">
   <img src="./docs/assets/artemis-banner-cn.png?v=7" alt="ARTEMIS Banner" width="100%" />
 </p>
@@ -12,8 +25,7 @@
   <a href="#workflow-showcase">全流程演示</a> •
   <a href="#quick-start">快速上手</a> •
   <a href="#mcp-setup">MCP 接入 IDE</a> •
-  <a href="#benchmarks">基准评测</a> •
-  <a href="https://discord.gg/wF2FN4WHGY">Discord 社区</a>
+  <a href="#benchmarks">基准评测</a>
 </p>
 
 <p align="center">
@@ -85,7 +97,7 @@
 
 ```bash
 # 1. 克隆代码仓库并进入目录
-git clone https://github.com/google/artemis.git && cd artemis
+git clone https://github.com/RKenzo/artemis-cc.git && cd artemis-cc
 
 # 2. 一键启动
 ./start.sh
@@ -95,8 +107,8 @@ git clone https://github.com/google/artemis.git && cd artemis
 
 ```powershell
 # 1. 克隆代码仓库并进入目录
-git clone https://github.com/google/artemis.git
-cd artemis
+git clone https://github.com/RKenzo/artemis-cc.git
+cd artemis-cc
 
 # 2. 一键启动
 .\start.bat
@@ -210,7 +222,7 @@ PYTHONPATH = "/path/to/artemis"
 开发电脑只需安装零运行时依赖的薄客户端；ADB、Agent、模型与图像处理全部留在设备主机：
 
 ```powershell
-uv add "artemis-client @ git+https://github.com/google/artemis.git#subdirectory=packages/artemis-client"
+uv add "artemis-client @ git+https://github.com/RKenzo/artemis-cc.git#subdirectory=packages/artemis-client"
 ```
 
 ```python
@@ -306,8 +318,7 @@ ARTEMIS 提供两种运行模式以适应不同的自动化需求：
 
 欢迎通过以下方式参与项目建设：
 * **Star 本项目**以关注最新进展与更新
-* 加入 [Discord 社区](https://discord.gg/wF2FN4WHGY) 参与技术探讨与功能建议
-* 提交 [Issue](https://github.com/google/artemis/issues) 反馈 Bug，欢迎发起 [Pull Request](https://github.com/google/artemis/pulls) 贡献代码
+* 提交 [Issue](https://github.com/RKenzo/artemis-cc/issues) 反馈 Bug，欢迎发起 [Pull Request](https://github.com/RKenzo/artemis-cc/pulls) 贡献代码
 
 ## 开源许可证
 

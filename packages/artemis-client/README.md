@@ -1,3 +1,4 @@
+<!-- Modified by RKenzo, 2026: install from RKenzo/artemis-cc. -->
 # Artemis Client
 
 `artemis-client` is the remote Python SDK that runs on a developer machine. It
@@ -18,7 +19,7 @@ uv add --editable C:\path\to\artemis\packages\artemis-client
 Install from the Git repository subdirectory:
 
 ```powershell
-uv add "artemis-client @ git+https://github.com/google/artemis.git#subdirectory=packages/artemis-client"
+uv add "artemis-client @ git+https://github.com/RKenzo/artemis-cc.git#subdirectory=packages/artemis-client"
 ```
 
 ## Connect to a Device Host

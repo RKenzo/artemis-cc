@@ -17,7 +17,7 @@ limitations under the License.
 
 ## 1. O que é
 
-ARTEMIS é um agente autônomo multimodal que opera um Android real (ou emulador/mock) a partir de linguagem natural. Expõe CLI (`artemis`), SDK Python, servidor MCP (`mcp_server`) e um console web (FastAPI + Angular). Fork de `google/artemis` (Apache 2.0); PRs vão para o fork `RKenzo/artemis`, nunca para `google/artemis`.
+ARTEMIS é um agente autônomo multimodal que opera um Android real (ou emulador/mock) a partir de linguagem natural. Expõe CLI (`artemis`), SDK Python, servidor MCP (`mcp_server`) e um console web (FastAPI + Angular). Fork de `google/artemis` (Apache 2.0); PRs vão para o fork `RKenzo/artemis-cc`, nunca para `google/artemis`.
 
 Stack (de `pyproject.toml`, `uv.lock`, `apps/showcase_ui/package.json`):
 - Python `>=3.12` (CI em 3.12; `.venv` local é 3.13), gerenciado por **uv**; build `setuptools` + Cython opcional (`setup.py`).

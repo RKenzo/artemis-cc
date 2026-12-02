@@ -1,3 +1,4 @@
+<!-- Modified by RKenzo, 2026: send issues to RKenzo/artemis-cc and drop the upstream Discord link. -->
 # Contributing to ARTEMIS
 
 Thank you for your interest in contributing to **ARTEMIS**! We welcome and appreciate all forms of contributions—whether it's reporting bugs, proposing new features, improving documentation, or submitting code.
@@ -6,12 +7,11 @@ Thank you for your interest in contributing to **ARTEMIS**! We welcome and appre
 
 ## 🤝 Ways to Contribute
 
-- **🐛 Report Bugs & Suggest Features**: If you find an issue or have an idea to improve ARTEMIS, please open an [Issue](https://github.com/google/artemis/issues).
+- **🐛 Report Bugs & Suggest Features**: If you find an issue or have an idea to improve ARTEMIS, please open an [Issue](https://github.com/RKenzo/artemis-cc/issues).
 - **💡 Submit Pull Requests**:
   1. Fork the repository and create your feature/fix branch (`git checkout -b feat/my-feature`).
   2. Make your changes and verify with `make test`, `make lint`, and `make typecheck`.
   3. Open a Pull Request with a brief summary of your work.
-- **💬 Community & Discussion**: Join our [Discord Community](https://discord.gg/wF2FN4WHGY) to chat with maintainers, ask questions, or share feedback.
 
 ---
 
