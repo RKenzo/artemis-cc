@@ -1,4 +1,5 @@
 {
+  // Modified by RKenzo, 2026: add the claude-code preset (claude_code provider).
   // ==============================================================================
   // ☕ ARTEMIS Autonomous Agent & Framework Configuration
   // ==============================================================================

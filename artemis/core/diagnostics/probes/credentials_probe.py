@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: check the Claude Code CLI login when the claude_code provider is active.
 
 """LLM & Multimodal Vision Credentials Readiness Probe."""
 

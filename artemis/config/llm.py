@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: keep overrides of optional agent nodes when expanding the default model config.
 
 """LLM provider, model hierarchy, fallback chaining, and configuration loaders."""
 

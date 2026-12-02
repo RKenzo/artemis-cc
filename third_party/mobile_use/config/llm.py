@@ -15,6 +15,7 @@
 #
 # Originally from mobile-use (https://github.com/minitap-ai/mobile-use).
 # See third_party/mobile_use/METADATA for the upstream source and local modifications.
+# Modified by RKenzo, 2026: validate the claude_code provider by checking the claude CLI on PATH.
 
 """LLM provider models, the base LLM configuration model and its loaders."""
 
