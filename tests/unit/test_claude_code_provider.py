@@ -76,6 +76,7 @@ def _structured(text: str, calls: list[dict]) -> dict:
 @pytest.fixture(autouse=True)
 def _cli(monkeypatch):
     monkeypatch.delenv("ARTEMIS_FAKE_LLM", raising=False)
+    monkeypatch.delenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", raising=False)
     monkeypatch.setattr(claude_code.shutil, "which", lambda name: FAKE_BIN)
     ModelFactory._cache.clear()
     yield
@@ -398,6 +399,29 @@ def test_child_env_drops_api_key_and_disables_nonessential_traffic(run_cli, monk
     env = calls[0]["env"]
     assert "ANTHROPIC_API_KEY" not in env
     assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+
+
+def test_api_key_opt_in_passes_key_and_accepts_api_key_source(run_cli, monkeypatch):
+    monkeypatch.setenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-key")
+    calls = run_cli(_jsonl(_init("ANTHROPIC_API_KEY"), _result(result="ok")))
+
+    assert ChatClaudeCode().invoke("hi").content == "ok"
+
+    env = calls[0]["env"]
+    assert env["ANTHROPIC_API_KEY"] == "sk-test-key"
+    assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+
+
+@pytest.mark.parametrize("value", ["0", "true", "yes", ""])
+def test_api_key_opt_in_requires_exactly_one(run_cli, monkeypatch, value):
+    monkeypatch.setenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", value)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-leak")
+    calls = run_cli(_jsonl(_init(), _result()))
+
+    ChatClaudeCode().invoke("hi")
+
+    assert "ANTHROPIC_API_KEY" not in calls[0]["env"]
 
 
 def test_tool_name_outside_enum_is_rejected():

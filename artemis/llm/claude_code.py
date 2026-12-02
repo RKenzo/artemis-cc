@@ -15,8 +15,9 @@
 """Chat model backed by the local Claude Code CLI (``claude -p``).
 
 Every call spawns one ``claude -p`` process that authenticates with the
-user's Claude subscription (never an API key): the conversation travels on
-stdin as a single stream-json user message (images as base64 blocks) and the
+user's Claude subscription (``ANTHROPIC_API_KEY`` is only kept when
+``ARTEMIS_CLAUDE_CODE_USE_API_KEY=1``, billing the Anthropic API): the conversation
+travels on stdin as a single stream-json user message (images as base64 blocks) and the
 answer is read from the stream-json ``result`` line. Tool calling is emulated
 with ``--json-schema``: the bound tool catalog goes into the system prompt and
 the model answers ``{text, tool_calls[{name, args}]}``, which is re-validated
@@ -58,6 +59,7 @@ from third_party.mobile_use.utils.logger import get_logger
 logger = get_logger(__name__)
 
 CLAUDE_BINARY = "claude"
+API_KEY_OPT_IN_ENV = "ARTEMIS_CLAUDE_CODE_USE_API_KEY"
 
 _BASE_ARGS = [
     "-p",
@@ -91,9 +93,19 @@ class ClaudeCodeError(Exception):
         self.status_code = status_code
 
 
+def _api_key_opted_in() -> bool:
+    """Whether ``ARTEMIS_CLAUDE_CODE_USE_API_KEY`` is exactly ``"1"`` (bill the API key)."""
+    return os.environ.get(API_KEY_OPT_IN_ENV) == "1"
+
+
 def _child_env() -> dict[str, str]:
-    """Environment for the CLI: no ``ANTHROPIC_API_KEY`` so the subscription wins."""
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    """Environment for the CLI.
+
+    ``ANTHROPIC_API_KEY`` is dropped so the subscription wins, unless the operator
+    opted into API billing with ``ARTEMIS_CLAUDE_CODE_USE_API_KEY=1``.
+    """
+    keep_key = _api_key_opted_in()
+    env = {k: v for k, v in os.environ.items() if keep_key or k != "ANTHROPIC_API_KEY"}
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     return env
 
@@ -315,10 +327,11 @@ class ChatClaudeCode(BaseChatModel):
             elif kind == "result":
                 result = event
 
-        if api_key_source not in (None, "none"):
+        if api_key_source not in (None, "none") and not _api_key_opted_in():
             raise ClaudeCodeError(
                 f"Claude Code authenticated with apiKeySource={api_key_source!r} instead of"
-                " the subscription; remove the API key from its environment/settings",
+                " the subscription; remove the API key from its environment/settings,"
+                f" or set {API_KEY_OPT_IN_ENV}=1 to bill the Anthropic API",
                 status_code=401,
             )
         result_data = result or {}
