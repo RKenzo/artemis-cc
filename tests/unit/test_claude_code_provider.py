@@ -307,6 +307,31 @@ async def test_async_call_parses_stdout(monkeypatch):
     assert msg.content == "async ok"
 
 
+@pytest.mark.asyncio
+async def test_parallel_calls_spawn_one_process_each(monkeypatch):
+    """Parallel object-detector searches on one shared model spawn N independent processes."""
+    spawned: list[int] = []
+
+    class DoneProcess:
+        returncode = 0
+
+        async def communicate(self, payload):
+            await asyncio.sleep(0.01)
+            return _jsonl(_init(), _result(result="ok")), b""
+
+    async def fake_exec(*cmd, **kwargs):
+        spawned.append(1)
+        return DoneProcess()
+
+    monkeypatch.setattr(claude_code.asyncio, "create_subprocess_exec", fake_exec)
+    model = ChatClaudeCode()
+
+    replies = await asyncio.gather(*(model.ainvoke("hi") for _ in range(4)))
+
+    assert len(spawned) == 4
+    assert [r.content for r in replies] == ["ok"] * 4
+
+
 def test_api_key_source_other_than_none_is_rejected():
     with pytest.raises(ClaudeCodeError) as err:
         ChatClaudeCode()._parse_output(_jsonl(_init("ANTHROPIC_API_KEY"), _result()).decode(), [])
