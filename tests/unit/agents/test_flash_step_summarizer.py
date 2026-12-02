@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover the step summarizer provider.
 
 """Unit tests for VisualStepSummarizer and Context Compressor in Flash profile."""
 
@@ -927,3 +929,17 @@ def test_draw_action_overlay_rendering():
         action_args={"target": [100, 100]},
     )
     assert corrupt_result == b"invalid_bytes"
+
+
+def test_claude_code_step_summarizer_needs_no_google_key(mock_context, monkeypatch):
+    """provider=claude_code builds the summarizer model without any Gemini key."""
+    from artemis.llm.claude_code import ChatClaudeCode
+
+    monkeypatch.delenv("ARTEMIS_FAKE_LLM", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    summarizer = VisualStepSummarizer(mock_context, model_name="haiku", provider="claude_code")
+
+    assert isinstance(summarizer._llm, ChatClaudeCode)
+    assert summarizer._llm.model == "haiku"

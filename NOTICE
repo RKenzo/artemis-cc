@@ -1,0 +1,9 @@
+artemis-cc, Copyright 2026 RKenzo
+
+This product is a fork of ARTEMIS (https://github.com/google/artemis),
+Copyright Google LLC, licensed under the Apache License, Version 2.0.
+
+This product includes portions of mobile-use
+(https://github.com/minitap-ai/mobile-use), Copyright Minitap, Inc.,
+licensed under the Apache License, Version 2.0.
+See third_party/mobile_use/LICENSE and third_party/mobile_use/NOTICE.

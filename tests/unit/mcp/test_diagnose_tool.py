@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover diagnose next steps with the claude_code provider.
 
 """Unit tests for the mobile_diagnose MCP tool."""
 
@@ -1285,3 +1287,25 @@ def test_newer_helper_than_bundle_is_not_a_finding(temp_trace_env):
     result = _run(_healthy_probes(), helper_status=status)
     assert result["verdict"] == "ready"
     assert not any("Accessibility helper" in s for s in result["next_steps"])
+
+
+def test_claude_code_login_failure_skips_api_key_steps(temp_trace_env):
+    probes = _healthy_probes()
+    probes[3] = _probe(
+        "gemini_api_key",
+        ProbeStatus.FAIL,
+        category=ProbeCategory.CREDENTIALS,
+        summary="Claude Code unavailable",
+        metadata={"provider_mode": "claude_code", "configured_count": 0, "providers": []},
+        actions=[
+            ProbeAction(action_type="command", label="Login", payload="claude auth login"),
+            ProbeAction(action_type="link", label="Docs", payload="https://example.com/cc"),
+        ],
+    )
+    result = _run(probes, host=_host(env_file="/home/u/artemis/.env"))
+
+    steps = result["next_steps"]
+    assert result["verdict"] == "blocked"
+    assert "  Run: claude auth login" in steps
+    assert "  Docs: https://example.com/cc" in steps
+    assert not any("GEMINI_API_KEY" in s or "/home/u/artemis/.env" in s for s in steps)

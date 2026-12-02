@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: skip API key steps when the claude_code provider is active.
 
 """MCP Tool: mobile_diagnose.
 
@@ -747,7 +749,11 @@ def _next_steps(
             tag = "REQUIRED" if result.is_blocker else "OPTIONAL"
             steps.append(f"[{tag}] {result.title}: {result.description}")
 
-            if result.id == "gemini_api_key" and result.status is ProbeStatus.FAIL:
+            if (
+                result.id == "gemini_api_key"
+                and result.status is ProbeStatus.FAIL
+                and result.metadata.get("provider_mode") != "claude_code"
+            ):
                 steps.extend(_credential_steps(env_file))
                 needs_restart = True
             elif result.id == "android_adb" and in_progress and emulator is not None:

@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover the Claude Code CLI credentials probe.
 
 """Unit tests for Artemis System Diagnostics & Readiness Engine."""
 
@@ -513,3 +515,107 @@ async def test_build_report_does_not_swallow_cancellation():
 
     with pytest.raises(asyncio.CancelledError):
         await engine._build_report()
+
+
+def _claude_code_config():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(operator=SimpleNamespace(provider="claude_code"))
+
+
+@pytest.mark.asyncio
+async def test_llm_credentials_probe_passes_with_logged_in_claude_code(monkeypatch):
+    monkeypatch.delenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", raising=False)
+    monkeypatch.setattr("artemis.config.llm.get_default_llm_config", _claude_code_config)
+    monkeypatch.setattr(
+        "artemis.llm.claude_code.claude_cli_status",
+        lambda: (True, "Claude Code CLI logged in (claude.ai)"),
+    )
+
+    result = await LLMCredentialsProbe().probe()
+
+    assert result.status == ProbeStatus.PASS
+    assert result.id == "gemini_api_key"
+    assert result.is_blocker is True
+    assert result.title == "Claude Code CLI (subscription)"
+    assert "no API key needed" in result.actions[0].payload
+    assert result.metadata == {
+        "provider_mode": "claude_code",
+        "configured_count": 0,
+        "providers": [],
+        "api_keys": {},
+    }
+
+
+@pytest.mark.asyncio
+async def test_llm_credentials_probe_reports_api_key_billing_when_opted_in(monkeypatch):
+    monkeypatch.setenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-key")
+    monkeypatch.setattr("artemis.config.llm.get_default_llm_config", _claude_code_config)
+    monkeypatch.setattr(
+        "artemis.llm.claude_code.claude_cli_status",
+        lambda: (True, "Claude Code CLI logged in (api_key)"),
+    )
+
+    result = await LLMCredentialsProbe().probe()
+
+    assert result.status == ProbeStatus.PASS
+    assert result.title == "Claude Code CLI (API key)"
+    assert result.summary == "Active (Claude Code, API key)"
+    assert "ANTHROPIC_API_KEY" in result.actions[0].payload
+    assert "no API key needed" not in result.actions[0].payload
+    assert "sk-test-key" not in str(result.model_dump())
+
+
+@pytest.mark.asyncio
+async def test_llm_credentials_probe_reports_subscription_when_opted_in_without_key(
+    monkeypatch,
+):
+    monkeypatch.setenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", "1")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("artemis.config.llm.get_default_llm_config", _claude_code_config)
+    monkeypatch.setattr(
+        "artemis.llm.claude_code.claude_cli_status",
+        lambda: (True, "Claude Code CLI logged in (claude.ai)"),
+    )
+
+    result = await LLMCredentialsProbe().probe()
+
+    assert result.status == ProbeStatus.PASS
+    assert result.title == "Claude Code CLI (subscription)"
+    assert result.summary == "Active (Claude Code)"
+    assert result.actions[0].payload == (
+        "ARTEMIS_CLAUDE_CODE_USE_API_KEY=1 but ANTHROPIC_API_KEY is not set; "
+        "billing the subscription."
+    )
+
+
+@pytest.mark.asyncio
+async def test_llm_credentials_probe_fails_with_login_action_when_logged_out(monkeypatch):
+    monkeypatch.setattr("artemis.config.llm.get_default_llm_config", _claude_code_config)
+    monkeypatch.setattr(
+        "artemis.llm.claude_code.claude_cli_status",
+        lambda: (False, "Claude Code CLI is not logged in; run `claude auth login`"),
+    )
+
+    result = await LLMCredentialsProbe().probe()
+
+    assert result.status == ProbeStatus.FAIL
+    assert "not logged in" in result.description
+    assert any(
+        a.action_type == "command" and a.payload == "claude auth login" for a in result.actions
+    )
+    assert "@" not in str(result.metadata)
+
+
+@pytest.mark.asyncio
+async def test_llm_credentials_probe_keeps_key_checks_when_config_is_unreadable(monkeypatch):
+    def broken():
+        raise ValueError("bad jsonc")
+
+    monkeypatch.setattr("artemis.config.llm.get_default_llm_config", broken)
+
+    result = await LLMCredentialsProbe().probe()
+
+    assert "provider_mode" not in result.metadata
+    assert "configured_count" in result.metadata

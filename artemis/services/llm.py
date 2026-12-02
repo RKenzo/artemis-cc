@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: let get_google_llm build models for other providers.
 
 """Universal LLM Service for Artemis.
 
@@ -879,9 +881,10 @@ def get_google_llm(
     thinking_level: str | None = "medium",
     include_thoughts: bool | None = None,
     enable_grounding: bool = False,
+    provider: str = "google",
 ) -> BaseChatModel:
     ep = ModelEndpoint(
-        provider=ModelProvider.GOOGLE,
+        provider=ModelProvider.from_string(provider),
         model_name=model_name,
         temperature=temperature or 0.0,
         timeout_seconds=timeout or 60.0,

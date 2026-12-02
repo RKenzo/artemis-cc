@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: build the step summarizer model from a configurable provider.
 
 """Asynchronous Visual Step Summarizer for Artemis Flash profile.
 
@@ -153,6 +155,7 @@ class VisualStepSummarizer(StepMemoryService):
         *,
         max_concurrency: int = 1,
         flush_timeout_s: float = 30.0,
+        provider: str = "google",
     ):
         super().__init__(
             ctx,
@@ -166,11 +169,13 @@ class VisualStepSummarizer(StepMemoryService):
         self._model_name = target_model
         try:
             if model_name:
-                self._llm = get_google_llm(model_name=target_model, temperature=0.0)
+                self._llm = get_google_llm(
+                    model_name=target_model, temperature=0.0, provider=provider
+                )
             else:
                 self._llm = get_llm(ctx, name="summarizer", is_utils=True)
         except Exception:
-            self._llm = get_google_llm(model_name=target_model, temperature=0.0)
+            self._llm = get_google_llm(model_name=target_model, temperature=0.0, provider=provider)
         try:
             configured = getattr(self._llm, "model", None) or getattr(self._llm, "model_name", None)
             if isinstance(configured, str) and configured:

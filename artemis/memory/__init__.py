@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: pass the step summarizer provider to step memory.
 
 """Shared step-memory runtime for background summarization across profiles."""
 
@@ -58,6 +60,7 @@ def ensure_step_memory(ctx):
             "retry_limit": cfg.memory.runtime.retry_limit,
             "max_concurrency": cfg.memory.runtime.max_concurrency,
             "flush_timeout_s": cfg.memory.runtime.flush_timeout_s,
+            "provider": cfg.flash.step_summarizer.provider,
         }
     except Exception as exc:
         logger.debug(

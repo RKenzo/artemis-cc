@@ -11,9 +11,13 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: check the Claude Code CLI login when the claude_code provider is active.
 
 """LLM & Multimodal Vision Credentials Readiness Probe."""
 
+import asyncio
+import os
 from typing import Any
 from artemis.config import settings
 from artemis.core.diagnostics.probes.base import BaseProbe
@@ -46,10 +50,79 @@ class LLMCredentialsProbe(BaseProbe):
             return f"{key_str[:6]}...{key_str[-4:]}"
         return "***"
 
-    async def probe(self) -> ProbeResult:
-        import os
+    async def _claude_code_probe(self) -> ProbeResult | None:
+        """Check the Claude Code CLI instead of API keys when the operator uses ``claude_code``.
 
+        Returns None when the config cannot be read or another provider is active,
+        so the key-based checks below run unchanged.
+        """
+        from artemis.config.llm import get_default_llm_config
+        from artemis.llm.claude_code import api_key_opted_in, claude_cli_status
+
+        try:
+            config = get_default_llm_config()
+        except (OSError, ValueError):
+            return None
+        if config.operator.provider != "claude_code":
+            return None
+        ok, message = await asyncio.to_thread(claude_cli_status)
+        opted_in = api_key_opted_in()
+        use_api_key = opted_in and bool(os.environ.get("ANTHROPIC_API_KEY"))
+        if use_api_key:
+            active_hint = (
+                "Claude Code (claude -p) drives every agent with ANTHROPIC_API_KEY, billing the "
+                "Anthropic API (ARTEMIS_CLAUDE_CODE_USE_API_KEY=1)."
+            )
+        elif opted_in:
+            active_hint = (
+                "ARTEMIS_CLAUDE_CODE_USE_API_KEY=1 but ANTHROPIC_API_KEY is not set; "
+                "billing the subscription."
+            )
+        else:
+            active_hint = (
+                "Claude Code subscription (claude -p) drives every agent; no API key needed."
+            )
+        actions = [ProbeAction(action_type="hint", label="Provider Active", payload=active_hint)]
+        if not ok:
+            actions = [
+                ProbeAction(
+                    action_type="command",
+                    label="Log in to Claude Code",
+                    payload="claude auth login",
+                ),
+                ProbeAction(
+                    action_type="link",
+                    label="Claude Code setup guide",
+                    payload="https://docs.anthropic.com/en/docs/claude-code/setup",
+                ),
+            ]
+        return ProbeResult(
+            id=self.probe_id,
+            category=self.category,
+            title=f"Claude Code CLI ({'API key' if use_api_key else 'subscription'})",
+            status=ProbeStatus.PASS if ok else ProbeStatus.FAIL,
+            is_blocker=self.is_blocker,
+            summary=(
+                f"Active (Claude Code{', API key' if use_api_key else ''})"
+                if ok
+                else "Claude Code unavailable"
+            ),
+            description=message,
+            metadata={
+                "provider_mode": "claude_code",
+                "configured_count": 0,
+                "providers": [],
+                "api_keys": {},
+            },
+            actions=actions,
+        )
+
+    async def probe(self) -> ProbeResult:
         from artemis.config.settings import is_placeholder_key
+
+        claude_code_result = await self._claude_code_probe()
+        if claude_code_result is not None:
+            return claude_code_result
 
         gemini_key = settings.get_api_key("google")
         openai_key = settings.get_api_key("openai")

@@ -15,12 +15,14 @@
 #
 # Originally from mobile-use (https://github.com/minitap-ai/mobile-use).
 # See third_party/mobile_use/METADATA for the upstream source and local modifications.
+# Modified by RKenzo, 2026: validate the claude_code provider by checking the claude CLI on PATH.
 
 """LLM provider models, the base LLM configuration model and its loaders."""
 
 from collections.abc import Callable
 import os
 from pathlib import Path
+import shutil
 from typing import Any, Literal
 
 import google.auth
@@ -83,6 +85,9 @@ class LLM(BaseModel):
         elif self.provider == "xai":
             if not settings.XAI_API_KEY:
                 raise Exception(f"{name} requires XAI_API_KEY in .env")
+        elif self.provider == "claude_code":
+            if not shutil.which("claude"):
+                raise Exception(f"{name} requires the Claude Code CLI ('claude') on PATH")
 
     def __str__(self) -> str:
         return f"{self.provider}/{self.model}"

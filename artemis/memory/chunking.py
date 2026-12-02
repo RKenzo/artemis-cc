@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: build chunk capsule models from a configurable provider.
 
 """History compression into segment chunks, eras, and recall-only periods.
 
@@ -297,8 +299,10 @@ class StepCapsuleLens(StepLens):
         ctx: Any = None,
         fallback_model_name: str | None = None,
         fallback_llm: Any | None = None,
+        provider: str = "google",
     ):
         self._model_name = model_name or "gemini-3.8-flash"
+        self._provider = provider
         self._llm = llm
         self._ctx = ctx
         # Availability hardening: `chunking.model` is a dedicated model with no
@@ -325,7 +329,9 @@ class StepCapsuleLens(StepLens):
         if self._llm is None:
             from artemis.services.llm import get_google_llm
 
-            self._llm = get_google_llm(model_name=self._model_name, temperature=0.0)
+            self._llm = get_google_llm(
+                model_name=self._model_name, temperature=0.0, provider=self._provider
+            )
         return self._llm
 
     def _get_fallback_llm(self):
@@ -333,7 +339,7 @@ class StepCapsuleLens(StepLens):
             from artemis.services.llm import get_google_llm
 
             self._fallback_llm = get_google_llm(
-                model_name=self._fallback_model_name, temperature=0.0
+                model_name=self._fallback_model_name, temperature=0.0, provider=self._provider
             )
         return self._fallback_llm
 
@@ -892,6 +898,7 @@ class HistoryChunkManager:
         self._min_steps = max(1, min(self._max_steps, int(getattr(cc, "min_steps", 3) or 3)))
         self._target_source_tokens = int(getattr(cc, "target_source_tokens", 2000) or 2000)
         self._model_name = getattr(cc, "model", None) or "gemini-3.8-flash"
+        self._provider = getattr(cc, "provider", None) or "google"
         self._max_chunks = int(getattr(cc, "max_chunks", 8) or 8)
         # None uses max_chunks as the era cap.
         self._max_eras = int(getattr(cc, "max_eras", None) or self._max_chunks)
@@ -946,6 +953,7 @@ class HistoryChunkManager:
             self._model_name,
             ctx=ctx,
             fallback_model_name=self._resolve_capsule_fallback_model(ctx),
+            provider=self._provider,
         )
         return ChunkCapsuleService(ctx, lens, **kwargs)
 
@@ -965,7 +973,12 @@ class HistoryChunkManager:
             fallback = getattr(getattr(llm_cfg, "summarizer", None), "fallback", None)
             provider = str(getattr(fallback, "provider", "") or "")
             model = getattr(fallback, "model", None)
-            if model and is_google_provider(provider) and model != self._model_name:
+            if (
+                model
+                and is_google_provider(provider)
+                and is_google_provider(self._provider)
+                and model != self._model_name
+            ):
                 return str(model)
         except Exception as exc:
             logger.debug(f"Capsule fallback model resolution skipped: {exc}", exc_info=True)

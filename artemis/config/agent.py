@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: add provider fields to the step summarizer and chunking configs.
 
 """Agent tools, sub-agent capabilities, and explorer settings configuration."""
 
@@ -394,6 +396,10 @@ class StepSummarizerConfig(BaseModel):
         default="gemini-2.5-flash-lite",
         description="Lightweight model used for background step state summarization.",
     )
+    provider: str = Field(
+        default="google",
+        description="Provider of the step summarizer model (e.g. 'google', 'claude_code').",
+    )
     prune_history_xml: bool = Field(
         default=True,
         description="Whether to prune outdated heavy UI XML trees from historical turns.",
@@ -690,6 +696,10 @@ class MemoryChunkingConfig(BaseModel):
     model: str = Field(
         default="gemini-3.8-flash",
         description="Model used for the chunk-level StepCapsuleLens (bands ①+②).",
+    )
+    provider: str = Field(
+        default="google",
+        description="Provider of the chunk capsule model (e.g. 'google', 'claude_code').",
     )
     max_chunks: int = Field(
         default=8,
