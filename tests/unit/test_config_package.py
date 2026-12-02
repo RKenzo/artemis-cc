@@ -22,6 +22,7 @@ from pydantic import SecretStr
 
 from artemis.config import (
     CONFIG_DIR,
+    LLM,
     ROOT_DIR,
     AgentGlobalConfig,
     LLMConfig,
@@ -847,3 +848,39 @@ class TestRunTuningSummary:
         summary = run_tuning_for_profile("pro", checker=checker, explorer=explorer)
         assert summary["verification_level"] == verification_level_for_checker(checker)
         assert summary["explorer_mode"] == explorer.resolve(profile="pro")
+
+
+def test_claude_code_provider_validates_cli_on_path(monkeypatch):
+    """claude_code needs the `claude` CLI on PATH instead of an API key."""
+    from third_party.mobile_use.config import llm as base_llm
+
+    llm = LLM(provider="claude_code", model="sonnet")
+
+    monkeypatch.setattr(base_llm.shutil, "which", lambda name: "/fake/bin/claude")
+    llm.validate_provider("Operator")
+
+    monkeypatch.setattr(base_llm.shutil, "which", lambda name: None)
+    with pytest.raises(Exception, match="Claude Code CLI"):
+        llm.validate_provider("Operator")
+
+
+def test_optional_nodes_are_expanded_only_when_overridden():
+    """Optional judge nodes listed in `nodes` inherit `default`; absent ones stay unset."""
+    from artemis.config.llm import _expand_default_into_nodes
+
+    default = {
+        "provider": "claude_code",
+        "model": "sonnet",
+        "fallback": {"provider": "claude_code", "model": "haiku"},
+    }
+    expanded = _expand_default_into_nodes(
+        {"default": default, "nodes": {"planner_validation": {"model": "haiku", "temperature": 0}}}
+    )
+    config = LLMConfig.model_validate(expanded)
+
+    assert config.planner_validation is not None
+    assert config.planner_validation.provider == "claude_code"
+    assert config.planner_validation.model == "haiku"
+    assert config.planner_validation.fallback.model == "haiku"
+    assert config.validator_pixel_safety_net is None
+    assert "history_analyzer" not in expanded

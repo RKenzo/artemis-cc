@@ -171,28 +171,26 @@ def _expand_default_into_nodes(config_dict: dict) -> dict:
         "object_detector",
     ]
 
-    result: dict[str, Any] = {}
-    for node in all_agent_nodes:
-        node_cfg = dict(default_model_cfg)
-        if node in nodes_override:
-            for k, v in nodes_override[node].items():
-                if isinstance(v, dict) and isinstance(node_cfg.get(k), dict):
-                    node_cfg[k] = {**node_cfg[k], **v}
-                else:
-                    node_cfg[k] = v
-        result[node] = node_cfg
+    optional_agent_nodes = [
+        "planner_validation",
+        "validator_pixel_safety_net",
+        "history_analyzer",
+        "output_analyzer",
+    ]
 
-    utils_dict: dict[str, Any] = {}
-    for util in all_utils_nodes:
-        util_cfg = dict(default_model_cfg)
-        if util in nodes_override:
-            for k, v in nodes_override[util].items():
-                if isinstance(v, dict) and isinstance(util_cfg.get(k), dict):
-                    util_cfg[k] = {**util_cfg[k], **v}
-                else:
-                    util_cfg[k] = v
-        utils_dict[util] = util_cfg
-    result["utils"] = utils_dict
+    def merged(node: str) -> dict[str, Any]:
+        """Default model config with the node's override merged on top."""
+        node_cfg = dict(default_model_cfg)
+        for k, v in nodes_override.get(node, {}).items():
+            if isinstance(v, dict) and isinstance(node_cfg.get(k), dict):
+                node_cfg[k] = {**node_cfg[k], **v}
+            else:
+                node_cfg[k] = v
+        return node_cfg
+
+    result: dict[str, Any] = {node: merged(node) for node in all_agent_nodes}
+    result.update({node: merged(node) for node in optional_agent_nodes if node in nodes_override})
+    result["utils"] = {util: merged(util) for util in all_utils_nodes}
 
     return result
 
