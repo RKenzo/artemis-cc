@@ -139,3 +139,6 @@ Regras de import (verificadas em `pyproject.toml` e testes):
 - **Console exige o front buildado**: `get_bundled_showcase_dist()` falha sem `artemis/resources/showcase_ui/index.html` completo (`tests/unit/test_packaging_resources.py`); o wheel só é gerado após `npm run build`. `apps/admin_console/server.py` mexe em `sys.path` na importação e `pyproject` põe `apps` e `apps/admin_console` no `pythonpath` do pytest: imports `admin_console.*` e `apps.admin_console.*` coexistem.
 - **Traces, `scratch/`, `.artemis_paused` e `.env` são artefatos locais** (`make clean` apaga `.venv`, `traces`, `scratch`, `.pytest_cache`); `.pipeline/` e `.venv` aparecem como não rastreados no `git status` e não devem ser commitados.
 - **Wheel e Windows**: CI roda também em `windows-latest` e há testes de encoding de scripts (`tests/unit/test_bootstrap_scripts_encoding.py`); use `encoding="utf-8"` em leitura/escrita de arquivo e `pathlib`.
+
+## Armadilhas (aprendidas pelo pipeline)
+- Ao adicionar ou trocar provider de LLM, grepe todo construtor que recebe `model_name=` (ex.: `VisualStepSummarizer`, `HistoryChunker`, `ModelEndpoint`) e repasse `provider=` explicitamente: o default é `"google"` e falha calado.
