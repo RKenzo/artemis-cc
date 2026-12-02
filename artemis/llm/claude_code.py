@@ -93,7 +93,7 @@ class ClaudeCodeError(Exception):
         self.status_code = status_code
 
 
-def _api_key_opted_in() -> bool:
+def api_key_opted_in() -> bool:
     """Whether ``ARTEMIS_CLAUDE_CODE_USE_API_KEY`` is exactly ``"1"`` (bill the API key)."""
     return os.environ.get(API_KEY_OPT_IN_ENV) == "1"
 
@@ -104,7 +104,7 @@ def _child_env() -> dict[str, str]:
     ``ANTHROPIC_API_KEY`` is dropped so the subscription wins, unless the operator
     opted into API billing with ``ARTEMIS_CLAUDE_CODE_USE_API_KEY=1``.
     """
-    keep_key = _api_key_opted_in()
+    keep_key = api_key_opted_in()
     env = {k: v for k, v in os.environ.items() if keep_key or k != "ANTHROPIC_API_KEY"}
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     return env
@@ -327,7 +327,7 @@ class ChatClaudeCode(BaseChatModel):
             elif kind == "result":
                 result = event
 
-        if api_key_source not in (None, "none") and not _api_key_opted_in():
+        if api_key_source not in (None, "none") and not api_key_opted_in():
             raise ClaudeCodeError(
                 f"Claude Code authenticated with apiKeySource={api_key_source!r} instead of"
                 " the subscription; remove the API key from its environment/settings,"

@@ -56,7 +56,7 @@ class LLMCredentialsProbe(BaseProbe):
         so the key-based checks below run unchanged.
         """
         from artemis.config.llm import get_default_llm_config
-        from artemis.llm.claude_code import claude_cli_status
+        from artemis.llm.claude_code import api_key_opted_in, claude_cli_status
 
         try:
             config = get_default_llm_config()
@@ -65,13 +65,14 @@ class LLMCredentialsProbe(BaseProbe):
         if config.operator.provider != "claude_code":
             return None
         ok, message = await asyncio.to_thread(claude_cli_status)
-        actions = [
-            ProbeAction(
-                action_type="hint",
-                label="Provider Active",
-                payload="Claude Code subscription (claude -p) drives every agent; no API key needed.",
-            )
-        ]
+        use_api_key = api_key_opted_in()
+        active_hint = (
+            "Claude Code (claude -p) drives every agent with ANTHROPIC_API_KEY, billing the "
+            "Anthropic API (ARTEMIS_CLAUDE_CODE_USE_API_KEY=1)."
+            if use_api_key
+            else "Claude Code subscription (claude -p) drives every agent; no API key needed."
+        )
+        actions = [ProbeAction(action_type="hint", label="Provider Active", payload=active_hint)]
         if not ok:
             actions = [
                 ProbeAction(
@@ -88,10 +89,14 @@ class LLMCredentialsProbe(BaseProbe):
         return ProbeResult(
             id=self.probe_id,
             category=self.category,
-            title="Claude Code CLI (subscription)",
+            title=f"Claude Code CLI ({'API key' if use_api_key else 'subscription'})",
             status=ProbeStatus.PASS if ok else ProbeStatus.FAIL,
             is_blocker=self.is_blocker,
-            summary="Active (Claude Code)" if ok else "Claude Code unavailable",
+            summary=(
+                f"Active (Claude Code{', API key' if use_api_key else ''})"
+                if ok
+                else "Claude Code unavailable"
+            ),
             description=message,
             metadata={
                 "provider_mode": "claude_code",

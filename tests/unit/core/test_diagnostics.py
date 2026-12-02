@@ -525,6 +525,7 @@ def _claude_code_config():
 
 @pytest.mark.asyncio
 async def test_llm_credentials_probe_passes_with_logged_in_claude_code(monkeypatch):
+    monkeypatch.delenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", raising=False)
     monkeypatch.setattr("artemis.config.llm.get_default_llm_config", _claude_code_config)
     monkeypatch.setattr(
         "artemis.llm.claude_code.claude_cli_status",
@@ -536,12 +537,32 @@ async def test_llm_credentials_probe_passes_with_logged_in_claude_code(monkeypat
     assert result.status == ProbeStatus.PASS
     assert result.id == "gemini_api_key"
     assert result.is_blocker is True
+    assert result.title == "Claude Code CLI (subscription)"
+    assert "no API key needed" in result.actions[0].payload
     assert result.metadata == {
         "provider_mode": "claude_code",
         "configured_count": 0,
         "providers": [],
         "api_keys": {},
     }
+
+
+@pytest.mark.asyncio
+async def test_llm_credentials_probe_reports_api_key_billing_when_opted_in(monkeypatch):
+    monkeypatch.setenv("ARTEMIS_CLAUDE_CODE_USE_API_KEY", "1")
+    monkeypatch.setattr("artemis.config.llm.get_default_llm_config", _claude_code_config)
+    monkeypatch.setattr(
+        "artemis.llm.claude_code.claude_cli_status",
+        lambda: (True, "Claude Code CLI logged in (api_key)"),
+    )
+
+    result = await LLMCredentialsProbe().probe()
+
+    assert result.status == ProbeStatus.PASS
+    assert result.title == "Claude Code CLI (API key)"
+    assert result.summary == "Active (Claude Code, API key)"
+    assert "ANTHROPIC_API_KEY" in result.actions[0].payload
+    assert "no API key needed" not in result.actions[0].payload
 
 
 @pytest.mark.asyncio
