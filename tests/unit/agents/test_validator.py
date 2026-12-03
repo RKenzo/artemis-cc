@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover until_stable waits going through the session.
 
 """ValidatorNode tests over the in-process unified action session.
 
@@ -339,6 +341,20 @@ async def test_validator_wait_for_delay(mock_mcp, mock_context, temp_screenshot)
     assert report["execution"][0]["action"] == "wait_for_delay"
     # wait_for_delay is a pure client-side sleep, never a session call.
     assert mock_mcp.calls_for("wait_for_delay") == []
+
+
+@pytest.mark.asyncio
+async def test_validator_wait_until_stable_goes_through_session(
+    mock_mcp, mock_context, temp_screenshot
+):
+    decisions = json.dumps([{"action": "wait_for_delay", "time_in_ms": 10, "until_stable": True}])
+    state = DummyState(structured_decisions=decisions, latest_screenshot=temp_screenshot)
+
+    with patch("artemis.utils.image_diff.check_ui_change", return_value=False):
+        node = ValidatorNode(mock_context)
+        await node(state)
+
+    assert mock_mcp.calls_for("wait_for_delay") == [{"time_in_ms": 10, "until_stable": True}]
 
 
 @pytest.mark.asyncio

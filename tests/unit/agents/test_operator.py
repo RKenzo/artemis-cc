@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover until_stable on wait_for_delay items.
 
 import json
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
@@ -827,6 +829,13 @@ async def test_wait_actions_translation():
     )
     assert err is None
     assert actions == [{"action": "wait_for_delay", "time_in_ms": 3000}]
+
+    actions, err = node._translate_and_validate_tool(
+        {"name": "wait_for_delay", "args": {"time_in_ms": 2500, "until_stable": True}},
+        mock_state,
+    )
+    assert err is None
+    assert actions == [{"action": "wait_for_delay", "time_in_ms": 2500, "until_stable": True}]
 
 
 @pytest.mark.asyncio
