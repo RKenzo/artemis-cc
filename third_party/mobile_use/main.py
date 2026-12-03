@@ -23,7 +23,7 @@ Used by the ``artemis run`` CLI command in ``artemis.interfaces.cli.commands.run
 
 import os
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 
 import typer
 
@@ -97,8 +97,8 @@ async def run_automation(
     output_description: str | None = None,
     profile: str | None = None,
     app_path: str | None = None,
-) -> Any:
-    """Initialize an agent from ``config``, run ``goal`` as a single task, clean up, and return the task result."""
+) -> None:
+    """Initialize an agent from ``config``, run ``goal`` as a single task, then clean up."""
     agent: Agent | None = None
     try:
         agent = Agent(config=config.build(), session_id=session_id)
@@ -124,7 +124,7 @@ async def run_automation(
         if llm_result_path:
             task.with_llm_output_saving(path=llm_result_path)
 
-        return await agent.run_task(request=task.build())
+        await agent.run_task(request=task.build())
     finally:
         if agent is not None:
             await agent.clean()

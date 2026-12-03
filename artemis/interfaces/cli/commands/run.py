@@ -20,7 +20,6 @@ from typing import Annotated
 
 from langchain_core.callbacks.base import Callbacks
 from artemis.config import checker_overrides_for_level, settings
-from artemis.runtime import trace_store
 from artemis.utils.startup_progress import publish_startup_progress
 from third_party.mobile_use.main import (
     GoalArgument,
@@ -66,9 +65,6 @@ async def execute_task(
     verification_level: str | None = None,
 ) -> None:
     """Executes a single mobile automation task end-to-end.
-
-    Saves the task result into the trace's status.json (when one exists) so queue-run MCP
-    tasks report it.
 
     Args:
         goal: Target objective to achieve on the mobile device.
@@ -157,7 +153,7 @@ async def execute_task(
     if graph_config_callbacks:
         config.with_graph_config_callbacks(graph_config_callbacks)
 
-    result = await run_automation(
+    await run_automation(
         config,
         goal,
         session_id=effective_sid,
@@ -168,13 +164,6 @@ async def execute_task(
         profile=profile,
         app_path=app_path,
     )
-    if effective_sid and result is not None:
-        try:
-            trace_store.update_trace_fields(str(effective_sid), result=result)
-        except (OSError, TypeError, ValueError) as exc:
-            logger.warning(
-                f"Could not save the task result to status.json for {effective_sid}: {exc}"
-            )
 
 
 def run_command(

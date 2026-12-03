@@ -65,7 +65,7 @@ from artemis.controllers.controller_factory import get_controller
 from artemis.data_engine.trace import DataEngineCallbackHandler
 from artemis.graph.graph import get_graph
 from artemis.graph.state import State
-from artemis.runtime import DeviceExecutionLock
+from artemis.runtime import DeviceExecutionLock, trace_store
 from artemis.sdk.run_outcome import attach_test_summary, resolve_trace_suffix
 from artemis.sdk.types.agent import AgentConfig
 from artemis.utils.startup_progress import publish_startup_progress
@@ -581,8 +581,7 @@ class AgentBase:
                             if status == "completed":
                                 logger.info(f"✅ Automation '{task_name}' is success ✅")
                                 await task.finalize(content=output, state=last_state_snapshot)
-                                if context.data_engine:
-                                    context.data_engine.end_session("completed")
+                                self._end_session_with_result(context, sess_id, "completed", output)
                             else:
                                 err = (
                                     f"[{task_name}] FlashRunner failed:"
@@ -594,8 +593,7 @@ class AgentBase:
                                     state=last_state_snapshot,
                                     error=err,
                                 )
-                                if context.data_engine:
-                                    context.data_engine.end_session("failed")
+                                self._end_session_with_result(context, sess_id, "failed", output)
                             return output
                         else:
                             logger.info(f"[{task_name}] Invoking graph with input: {graph_input}")
@@ -671,8 +669,7 @@ class AgentBase:
                                     state=last_state_snapshot,
                                     error=err,
                                 )
-                                if context.data_engine:
-                                    context.data_engine.end_session("failed")
+                                self._end_session_with_result(context, sess_id, "failed", output)
                                 return output
 
                             if tests_failed > 0:
@@ -684,8 +681,7 @@ class AgentBase:
                             else:
                                 logger.info(f"✅ Automation '{task_name}' is success ✅")
                             await task.finalize(content=output, state=last_state_snapshot)
-                            if context.data_engine:
-                                context.data_engine.end_session("completed")
+                            self._end_session_with_result(context, sess_id, "completed", output)
 
                             return output
                     finally:
@@ -793,6 +789,24 @@ class AgentBase:
                         await cancel_watcher
                     except asyncio.CancelledError:
                         pass
+
+    @staticmethod
+    def _end_session_with_result(context: Any, sess_id: Any, status: str, output: Any) -> None:
+        """Save ``output`` as the trace result in status.json, then close the DataEngine session.
+
+        The result goes first: an MCP poll that already sees the session closed in the
+        DataEngine must also find the report, otherwise it settles on a terminal task
+        with ``result: null`` while the worker is still cleaning up.
+        """
+        if sess_id and output is not None:
+            try:
+                trace_store.update_trace_fields(str(sess_id), result=output)
+            except (OSError, TypeError, ValueError) as exc:
+                logger.warning(
+                    f"Could not save the task result to status.json for {sess_id}: {exc}"
+                )
+        if context.data_engine:
+            context.data_engine.end_session(status)
 
     def stop_current_task(self):
         """Requests cancellation of the currently running automation task."""

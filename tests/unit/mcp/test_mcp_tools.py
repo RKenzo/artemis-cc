@@ -14,7 +14,6 @@
 
 """Unit tests for Artemis MCP Tools."""
 
-import asyncio
 import inspect
 import json
 import os
@@ -33,6 +32,7 @@ from mcp_server.tools import (
     mobile_run_task,
 )
 from artemis.runtime import trace_store
+from mcp_server.tools.task_manager import _reconcile_task_state
 
 
 @pytest.fixture
@@ -658,80 +658,99 @@ async def test_mobile_inspect_trace_search_uses_the_shared_history_search(temp_t
     assert empty["error"] == "Missing parameter"
 
 
-def _run_queue_worker(trace_id, report, monkeypatch):
-    """Run the queue worker's ``execute_task`` with ``run_automation`` returning ``report``."""
-    from artemis.interfaces.cli.commands.run import execute_task
+def _db_session(traces_dir, trace_id, status):
+    """Write the DataEngine ``sessions`` row that ``mobile_manage_task`` reconciles against."""
+    import sqlite3
 
-    monkeypatch.setenv("ARTEMIS_SESSION_ID", trace_id)
-    monkeypatch.setenv("ARTEMIS_TASK_INGRESS", "mcp")
-    monkeypatch.setattr("artemis.interfaces.cli.commands.run.new_default_config_builder", MagicMock)
-    run_automation = report if isinstance(report, AsyncMock) else AsyncMock(return_value=report)
-    monkeypatch.setattr("artemis.interfaces.cli.commands.run.run_automation", run_automation)
-    asyncio.run(execute_task("goal", device_serial="emulator-5554", session_id=trace_id))
-
-
-def _persist_queue_terminal(trace_id, db_status, manual_stop=False):
-    """Run the daemon's terminal-status persistence for a queue session."""
-    from apps.admin_console.services.task_queue_service import TaskQueueService
-
-    with patch("apps.admin_console.services.task_queue_service.session_repo") as repo:
-        repo.get_session_status.return_value = db_status
-        repo.update_session_status.return_value = True
-        asyncio.run(TaskQueueService._persist_terminal_session_status(trace_id, 0, manual_stop))
+    conn = sqlite3.connect(os.path.join(traces_dir, "data_engine.db"))
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS sessions"
+        " (session_id TEXT PRIMARY KEY, status TEXT, pid INTEGER, start_time REAL)"
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO sessions (session_id, status, start_time) VALUES (?, ?, ?)",
+        (trace_id, status, 1000.0),
+    )
+    conn.commit()
+    conn.close()
 
 
-def test_mobile_manage_task_returns_queue_worker_report(temp_trace_env, monkeypatch):
+def _end_session_and_poll(traces_dir, trace_id, status, output):
+    """Close the run through the agent and poll ``mobile_manage_task`` as the session closes."""
+    from third_party.mobile_use.sdk.agent import AgentBase
+
+    polls = []
+    context = MagicMock()
+
+    def _close_and_poll(closed_status):
+        _db_session(traces_dir, trace_id, closed_status)
+        polls.append(mobile_manage_task(action="status", trace_id=trace_id))
+
+    context.data_engine.end_session.side_effect = _close_and_poll
+    AgentBase._end_session_with_result(context, trace_id, status, output)
+    context.data_engine.end_session.assert_called_once_with(status)
+    return polls[0]
+
+
+def test_poll_as_the_session_completes_returns_the_report(temp_trace_env):
     trace_id = str(uuid.uuid4())
     trace_store.init_trace(trace_id, "Battery", "flash")
     report = {"status": "completed", "explanation": "Battery is 80%"}
 
-    _run_queue_worker(trace_id, report, monkeypatch)
-    _persist_queue_terminal(trace_id, "completed")
+    res = _end_session_and_poll(temp_trace_env, trace_id, "completed", report)
 
-    res = mobile_manage_task(action="status", trace_id=trace_id)
     assert res["status"] == "completed"
     assert res["result"] == report
 
 
-def test_mobile_manage_task_queue_failed_keeps_error_without_result(temp_trace_env, monkeypatch):
+def test_poll_as_the_session_fails_keeps_error_without_result(temp_trace_env):
     trace_id = str(uuid.uuid4())
     trace_store.init_trace(trace_id, "Battery", "flash")
 
-    _run_queue_worker(trace_id, {"status": "failed", "explanation": "x"}, monkeypatch)
-    _persist_queue_terminal(trace_id, "failed")
+    res = _end_session_and_poll(
+        temp_trace_env, trace_id, "failed", {"status": "failed", "explanation": "x"}
+    )
 
-    res = mobile_manage_task(action="status", trace_id=trace_id)
     assert res["status"] == "failed"
     assert "result" not in res
     assert res["error"] is None
 
 
-def test_mobile_manage_task_queue_cancelled_has_no_result(temp_trace_env, monkeypatch):
+def test_end_session_without_status_json_writes_nothing(temp_trace_env):
+    from third_party.mobile_use.sdk.agent import AgentBase
+
     trace_id = str(uuid.uuid4())
-    trace_store.init_trace(trace_id, "Battery", "flash")
+    context = MagicMock()
 
-    with pytest.raises(asyncio.CancelledError):
-        _run_queue_worker(trace_id, AsyncMock(side_effect=asyncio.CancelledError()), monkeypatch)
-    _persist_queue_terminal(trace_id, "running", manual_stop=True)
-
-    res = mobile_manage_task(action="status", trace_id=trace_id)
-    assert res["status"] == "cancelled"
-    assert "result" not in res
-    assert trace_store.read_status(trace_id)["result"] is None
-
-
-def test_execute_task_without_status_json_writes_nothing(temp_trace_env, monkeypatch):
-    trace_id = str(uuid.uuid4())
-
-    _run_queue_worker(trace_id, {"status": "completed", "explanation": "ok"}, monkeypatch)
+    AgentBase._end_session_with_result(context, trace_id, "completed", {"status": "completed"})
 
     assert not os.path.exists(trace_store.get_status_path(trace_id))
+    context.data_engine.end_session.assert_called_once_with("completed")
 
 
-def test_execute_task_none_result_keeps_status_json_result_null(temp_trace_env, monkeypatch):
+def test_end_session_with_no_output_keeps_result_null(temp_trace_env):
+    from third_party.mobile_use.sdk.agent import AgentBase
+
     trace_id = str(uuid.uuid4())
     trace_store.init_trace(trace_id, "Battery", "flash")
 
-    _run_queue_worker(trace_id, None, monkeypatch)
+    AgentBase._end_session_with_result(MagicMock(), trace_id, "completed", None)
 
     assert trace_store.read_status(trace_id)["result"] is None
+
+
+def test_reconcile_keeps_a_result_saved_after_status_was_read(temp_trace_env):
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+    stale = trace_store.read_status(trace_id)
+    report = {"status": "completed", "explanation": "Battery is 80%"}
+    trace_store.update_trace_fields(trace_id, result=report)
+    _db_session(temp_trace_env, trace_id, "completed")
+
+    current_status, _pid, _alive = _reconcile_task_state(trace_id, stale)
+
+    assert current_status == "completed"
+    assert stale["result"] == report
+    saved = trace_store.read_status(trace_id)
+    assert saved["status"] == "completed"
+    assert saved["result"] == report
