@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: let a runner batch the scrub edge and chunk compression.
 
 """Session message ledger shared by the Pro operator and Flash runner.
 
@@ -32,6 +34,9 @@ Messages are organized into four regions:
   visual summary. Every rewrite happens once and is never undone; everything
   newer is byte-identical to what the model was first shown. Messages are
   never removed or reordered, so tool-call/response pairs are never split.
+  A runner may batch the scrub edge and the chunker (``scrub_every_turns``):
+  they then run once every N committed turns, and the renders in between
+  leave everything already sent byte-identical.
 - **T (current tail)**: built fresh every turn by the operator; passed to
   :meth:`render` and only enters A when the turn is committed.
 
@@ -272,6 +277,7 @@ class TranscriptLedger:
         start_ratio: float | None = None,
         clock: Callable[[], float] | None = None,
         session_start: float | None = None,
+        scrub_every_turns: int = 1,
     ):
         # ``session_start`` is an epoch-seconds origin (the DataEngine's
         # ``session_start_time``); with it the ledger reads the wall clock so
@@ -349,6 +355,7 @@ class TranscriptLedger:
         # id(message) -> summary-job key (DataEngine step id). A side map keeps
         # the key out of the serialized message payload entirely.
         self._step_keys: dict[int, str] = {}
+        self._scrub_every_turns = max(1, int(scrub_every_turns))
 
         # Imported here, not at module level: context_compressor imports
         # artemis.memory.step_memory, so a top-level import forms a cycle
@@ -782,13 +789,21 @@ class TranscriptLedger:
         than the floor plus one. The returned list is a fresh container:
         appending to it (the operator's in-turn tool loop) never mutates the
         ledger regions.
+
+        With ``scrub_every_turns`` > 1 the scrub edge and the chunker only run
+        when the committed turn count is a multiple of it; in between nothing
+        already rendered changes, and every due rewrite happens at once on the
+        batch render. The default 1 keeps the per-turn behaviour.
         """
-        self._compressor.compress(self._active, image_scrub_depth=self.effective_image_scrub_depth)
-        if self._chunker is not None:
-            try:
-                self._chunker.on_render(self)
-            except Exception as e:
-                logger.error(f"History chunker render hook failed: {e}")
+        if self._turn_count % self._scrub_every_turns == 0:
+            self._compressor.compress(
+                self._active, image_scrub_depth=self.effective_image_scrub_depth
+            )
+            if self._chunker is not None:
+                try:
+                    self._chunker.on_render(self)
+                except Exception as e:
+                    logger.error(f"History chunker render hook failed: {e}")
         return [
             *self._static,
             *self._restored,

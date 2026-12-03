@@ -13,6 +13,7 @@
 # limitations under the License.
 #
 # Modified by RKenzo, 2026: pass the step summarizer provider to VisualStepSummarizer.
+# Modified by RKenzo, 2026: shorten Flash reasoning and batch history scrubbing on the claude_code provider.
 
 """Universal Multi-Model FlashRunner for Artemis.
 
@@ -37,6 +38,11 @@ marked ephemeral: the ledger's scrub edge deletes them once the message leaves
 the recent window, so they never reach the frozen history or a chunk capsule.
 The verbatim body of a user instruction is the exception: it stays in the
 active window until its turn is chunked, whose user lines then carry it on.
+
+On the claude_code provider the reasoning is capped at two sentences (Turn 1
+keeps the milestone breakdown) and the ledger runs the scrub edge and chunk
+compression once every three turns, so the prompt already sent stays a
+byte-identical, block-aligned prefix that the CLI prompt cache can read.
 """
 
 import asyncio
@@ -78,6 +84,7 @@ from artemis.controllers.unified_controller import UnifiedMobileController
 from artemis.data_engine.trace import trace
 from artemis.graph.perception import _check_injected_instruction_file
 from artemis.graph.state import State
+from artemis.llm.router import ModelProvider
 from artemis.llm.structured import ParseFailure, parse_structured
 from artemis.mcp.action_executor import McpActionExecutor
 from artemis.mcp.observation import observe
@@ -90,7 +97,7 @@ from artemis.services.llm import (
     invoke_llm_with_timeout_message,
 )
 from artemis.tools.history import history_tool_declarations
-from artemis.tools.tool_wrapper import tool_result_messages
+from artemis.tools.tool_wrapper import llm_provider_name, tool_result_messages
 from artemis.utils.coordinates import (
     COORDINATE_SPACE_KEY,
     COORDINATE_SPACE_NORMALIZED,
@@ -99,6 +106,8 @@ from artemis.utils.coordinates import (
 from third_party.mobile_use.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+_CLAUDE_CODE_SCRUB_EVERY_TURNS = 3
 
 _NO_TOOL_CALL_NOTICE = (
     "You did not call any tools last turn. Please make progress by calling an"
@@ -240,7 +249,8 @@ class FlashRunner:
         the observation headers, the chunk ledger lines and the video
         analyzer's action timeline share one origin. L2/L3 chunk compression
         needs DataEngine step records; without an engine the ledger runs
-        scrub-edge-only.
+        scrub-edge-only. On the claude_code provider the scrub edge and chunker
+        run in batches (see module docstring).
         """
         engine = getattr(self.ctx, "data_engine", None)
         session_start = getattr(engine, "session_start_time", None) if engine else None
@@ -255,6 +265,7 @@ class FlashRunner:
             context_budget_tokens=getattr(cfg, "context_budget_tokens", None),
             start_ratio=getattr(cfg, "start_ratio", None),
             session_start=session_start if isinstance(session_start, (int, float)) else None,
+            scrub_every_turns=_CLAUDE_CODE_SCRUB_EVERY_TURNS if self._is_claude_code() else 1,
         )
         if engine is not None:
             try:
@@ -289,17 +300,26 @@ class FlashRunner:
 
             return RobustChatModelWrapper(get_google_llm(model_name="gemini-2.5-flash"), self.ctx)
 
+    def _is_claude_code(self) -> bool:
+        """Whether the run's model is served by the ``claude -p`` provider."""
+        return llm_provider_name(self._llm) == ModelProvider.CLAUDE_CODE.value
+
     def _render_system_prompt(self, tools_declaration: list) -> str:
         """Renders the system prompt from the flash_runner.md template.
 
         Tool-teaching segments are gated on the available tool set so an absent
         tool leaves no trace in the prompt; until an actuator is wired in, the
-        full manifest set reproduces the historical prompt.
+        full manifest set reproduces the historical prompt. The reasoning-length
+        rule follows the model's provider.
         """
         prompt_path = Path(__file__).parent / "flash_runner.md"
         prompt_template = prompt_path.read_text(encoding="utf-8")
         available_tools = frozenset(t.name for t in tools_declaration)
-        return Template(prompt_template).render(goal=self.goal, available_tools=available_tools)
+        return Template(prompt_template).render(
+            goal=self.goal,
+            available_tools=available_tools,
+            provider=llm_provider_name(self._llm),
+        )
 
     # ------------------------------------------------------------------
     # Per-turn helpers (observe / think)

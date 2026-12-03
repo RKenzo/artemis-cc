@@ -27,6 +27,7 @@ bounded loops, and a no-tool-call turn is nudged, not terminated.
 
 import base64
 import re
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 import pytest
@@ -43,6 +44,7 @@ from artemis.agents.operator.prompts import (
 from artemis.agents.validator.tool_declarations import ToolExecutionResult
 from artemis.context import ArtemisContext
 from artemis.graph.state import State
+from artemis.llm.router import ModelProvider
 from artemis.memory.transcript import (
     EPHEMERAL_BLOCKS_KEY,
     EXECUTION_RESULT_MARKER,
@@ -161,6 +163,36 @@ def test_video_analyzer_prompt_segment_follows_availability(mock_context):
         # Session-clock / history teaching is unconditional.
         assert "T+mm:ss" in without_video
         assert "Action Execution Result" in without_video
+
+
+def _provider_llm(provider):
+    return SimpleNamespace(endpoint=SimpleNamespace(provider=provider))
+
+
+def test_system_prompt_follows_the_llm_provider(mock_context):
+    with patch("artemis.controllers.unified_controller.get_driver"):
+        runner = FlashRunner(mock_context, goal="g")
+        runner._llm = _provider_llm(ModelProvider.CLAUDE_CODE)
+        assert "two short sentences" in runner._render_system_prompt(runner._get_tools())
+
+        runner._llm = _provider_llm(ModelProvider.GOOGLE)
+        assert "one short paragraph" in runner._render_system_prompt(runner._get_tools())
+
+        runner._llm = None
+        assert "one short paragraph" in runner._render_system_prompt(runner._get_tools())
+
+
+def test_claude_code_ledger_batches_the_scrub(mock_context):
+    with patch("artemis.controllers.unified_controller.get_driver"):
+        runner = FlashRunner(mock_context, goal="g")
+        runner._llm = _provider_llm(ModelProvider.CLAUDE_CODE)
+        assert runner._build_ledger()._scrub_every_turns == 3
+
+        runner._llm = _provider_llm(ModelProvider.GOOGLE)
+        assert runner._build_ledger()._scrub_every_turns == 1
+
+        runner._llm = None
+        assert runner._build_ledger()._scrub_every_turns == 1
 
 
 # ---------------------------------------------------------------------------
@@ -479,6 +511,59 @@ async def test_run_builds_prompt_from_ledger_with_session_offsets(mock_context):
     # Both actions of the multi-action turn were registered on the committed turn.
     ledger = mock_context.transcript_ledger
     assert ledger.unchunked_turns()[0]["step_keys"] == ["tc1", "tc2"]
+
+
+def _click(tc_id):
+    return AIMessage(
+        content="Tapping.",
+        tool_calls=[
+            {
+                "name": "click",
+                "args": {"target": [500, 600], "target_description": "Settings"},
+                "id": tc_id,
+            }
+        ],
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider", "sent_history_stable", "prompt_rule"),
+    [
+        (ModelProvider.CLAUDE_CODE, True, "two short sentences"),
+        (ModelProvider.GOOGLE, False, "one short paragraph"),
+    ],
+)
+async def test_run_wires_the_provider_into_prompt_and_ledger(
+    mock_context, provider, sent_history_stable, prompt_rule
+):
+    """``run`` resolves the LLM before building the prompt and the ledger: on
+    claude_code the third request starts with the second one unchanged (the
+    previous tail keeps its UI list between batches); on Gemini the per-turn
+    scrub rewrites it."""
+    responses = [_click("tc1"), _click("tc2"), _report()]
+    with (
+        patch("artemis.controllers.unified_controller.get_driver"),
+        patch(
+            "artemis.agents.flash.runner.capture_screenshot_and_parse_ui",
+            AsyncMock(return_value=_INITIAL_OBSERVATION),
+        ),
+    ):
+        runner = _make_runner(mock_context, responses, max_turns=0)
+        runner._init_llm = Mock(return_value=_provider_llm(provider))
+        sent: list[list[str]] = []
+        record = runner._invoke_model.side_effect
+
+        async def _snapshot(llm, tools, messages):
+            sent.append([m.model_dump_json() for m in messages])
+            return await record(llm, tools, messages)
+
+        runner._invoke_model.side_effect = _snapshot
+        await runner.run(State(initial_goal="Open Settings"))
+
+    assert len(sent) == 3
+    assert prompt_rule in runner.calls[0]["messages"][0].content
+    assert (sent[2][: len(sent[1])] == sent[1]) is sent_history_stable
 
 
 @pytest.mark.asyncio

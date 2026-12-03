@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: expose the LLM provider name helper.
 
 from collections.abc import Callable
 import functools
@@ -36,6 +38,7 @@ __all__ = [
     "ToolWrapper",
     "get_tool_result_content",
     "invoke_tool_with_injection",
+    "llm_provider_name",
     "resolve_image_carrier",
     "split_multimodal_result",
     "tool_result_messages",
@@ -203,6 +206,21 @@ def split_multimodal_result(result: Any) -> tuple[str, list[dict[str, Any]]]:
     return content if isinstance(content, str) else str(content), []
 
 
+def llm_provider_name(llm_or_provider: Any) -> str:
+    """Lower-case provider name of an LLM, a provider enum or a provider string.
+
+    An LLM (``RobustChatModelWrapper``) names the provider that actually issues the
+    request on ``endpoint.provider`` (a fallback model is judged by its own provider);
+    anything without an ``endpoint`` is taken as the provider itself. ``None`` gives "".
+    """
+    provider: Any = llm_or_provider
+    if provider is not None and not isinstance(provider, str):
+        endpoint = getattr(provider, "endpoint", None)
+        if endpoint is not None:
+            provider = getattr(endpoint, "provider", None)
+    return str(getattr(provider, "value", provider) or "").lower()
+
+
 def resolve_image_carrier(llm_or_provider: Any) -> ImageCarrier:
     """Which message carries images returned by a tool for this LLM.
 
@@ -214,15 +232,7 @@ def resolve_image_carrier(llm_or_provider: Any) -> ImageCarrier:
     LLM whose ``endpoint.provider`` names the provider that actually issues
     the request (a fallback model is judged by its own provider).
     """
-    provider: Any = llm_or_provider
-    if provider is not None and not isinstance(provider, str):
-        # An LLM (RobustChatModelWrapper) names its provider on ``endpoint``;
-        # anything without an endpoint is taken as the provider itself.
-        endpoint = getattr(provider, "endpoint", None)
-        if endpoint is not None:
-            provider = getattr(endpoint, "provider", None)
-    value = str(getattr(provider, "value", provider) or "").lower()
-    return "tool" if value in _TOOL_IMAGE_PROVIDERS else "human"
+    return "tool" if llm_provider_name(llm_or_provider) in _TOOL_IMAGE_PROVIDERS else "human"
 
 
 def tool_result_messages(

@@ -275,10 +275,59 @@ def test_history_with_tool_calls_and_tool_results_is_serialized(run_cli):
 
     ChatClaudeCode().invoke(history)
 
-    text = _stdin(calls[0])["message"]["content"][0]["text"]
+    blocks = _stdin(calls[0])["message"]["content"]
+    text = "\n".join(b["text"] for b in blocks if b["type"] == "text")
     assert text.index("[user]") < text.index("[assistant]") < text.index("[tool result call-1]")
     assert '"name": "tap"' in text and '"id": "call-1"' in text
     assert "tapped" in text
+
+
+def test_each_message_gets_its_own_text_block(run_cli):
+    calls = run_cli(_jsonl(_init(), _result(result="next")))
+    history = [
+        HumanMessage("open settings"),
+        AIMessage(content="", tool_calls=[{"name": "tap", "args": {"x": 3}, "id": "call-1"}]),
+        ToolMessage(content="tapped", tool_call_id="call-1"),
+    ]
+
+    ChatClaudeCode().invoke(history)
+
+    blocks = _stdin(calls[0])["message"]["content"]
+    assert [b["type"] for b in blocks] == ["text", "text", "text"]
+    assert blocks[0]["text"].startswith("[user]")
+    assert blocks[1]["text"].startswith("[assistant]")
+    assert blocks[2]["text"].startswith("[tool result call-1]")
+
+
+def _observation(label):
+    return HumanMessage(
+        content=[
+            {"type": "text", "text": f"# CURRENT OBSERVATION {label}"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,QUJD"}},
+            {"type": "text", "text": "--- Visible UI Elements ---\n[1] Settings"},
+        ]
+    )
+
+
+def _content_blocks(payload: bytes) -> list[dict]:
+    return json.loads(payload.decode("utf-8"))["message"]["content"]
+
+
+def test_payload_is_block_prefix_of_the_next_call():
+    model = ChatClaudeCode()
+    history = [SystemMessage("static"), HumanMessage("open settings"), _observation("[T+00:01]")]
+    following = [
+        *history,
+        AIMessage(content="r", tool_calls=[{"name": "tap", "args": {"x": 3}, "id": "call-1"}]),
+        ToolMessage(content="tapped", tool_call_id="call-1"),
+        _observation("[T+00:05]"),
+    ]
+
+    first = _content_blocks(model._stdin_payload(history))
+    second = _content_blocks(model._stdin_payload(following))
+
+    assert len(second) > len(first)
+    assert second[: len(first)] == first
 
 
 def test_refusal_raises_and_falls_back():

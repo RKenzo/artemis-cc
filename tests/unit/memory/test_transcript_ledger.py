@@ -640,6 +640,63 @@ def test_rendering_past_the_edge_is_byte_identical_and_prefix_stable():
     assert again[:-1] == previous
 
 
+def _batched_renders(ledger: TranscriptLedger, turns: int) -> list[list[str]]:
+    ledger.set_static_prefix([SystemMessage(content="STATIC")])
+    return [
+        [_fingerprint(m) for m in _play_turn(ledger, i, prev_key=f"step-{i - 1}")]
+        for i in range(1, turns + 1)
+    ]
+
+
+def test_batched_scrub_keeps_sent_history_byte_identical():
+    """With ``scrub_every_turns=3`` the renders between batches only append, tail
+    included, so the previous request is a prefix of the next; the batch renders
+    (turns 4 and 7) rewrite the history and leave the UI list on the tail only."""
+    ledger = TranscriptLedger(
+        step_memory=_ready_service(12), image_scrub_depth=3, scrub_every_turns=3
+    )
+    renders = _batched_renders(ledger, 9)
+
+    for i in range(2, 10):
+        previous, current = renders[i - 2], renders[i - 1]
+        is_prefix = current[: len(previous)] == previous
+        if i in (4, 7):
+            assert not is_prefix, i
+            assert [PRO_UI_LIST_MARKER in fp for fp in current].count(True) == 1, i
+            assert PRO_UI_LIST_MARKER in current[-1], i
+        else:
+            assert is_prefix, i
+
+
+def test_default_scrub_keeps_rewriting_the_previous_tail():
+    """Per-turn scrubbing (the Pro operator and every non-claude_code Flash run)
+    strips the UI list of the previous tail on the very next render."""
+    ledger = TranscriptLedger(step_memory=_ready_service(12), image_scrub_depth=3)
+    renders = _batched_renders(ledger, 2)
+
+    assert renders[1][: len(renders[0])] != renders[0]
+
+
+@pytest.mark.parametrize("every", [0, -2])
+def test_non_positive_scrub_batch_falls_back_to_every_turn(every):
+    ledger = TranscriptLedger(step_memory=_ready_service(12), scrub_every_turns=every)
+    assert ledger._scrub_every_turns == 1
+
+
+def test_chunker_runs_only_on_batch_renders():
+    ledger = TranscriptLedger(step_memory=_ready_service(12), scrub_every_turns=3)
+    calls: list[int] = []
+
+    class Probe:
+        def on_render(self, led):
+            calls.append(len(led.active_messages))
+
+    ledger.attach_chunker(Probe())
+    _batched_renders(ledger, 7)
+
+    assert len(calls) == 3
+
+
 # ---------------------------------------------------------------------------
 # Silent-turn flag
 # ---------------------------------------------------------------------------
