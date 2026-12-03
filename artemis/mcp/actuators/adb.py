@@ -364,7 +364,8 @@ class AdbActuator:
         the full delay has elapsed: the screen never settled, a read failed or came
         back empty (the ADB driver swallows hierarchy errors into an empty list, which
         must not count as "stable"), or a read outlived the deadline. A failed or empty
-        read falls back to sleeping out the rest of the delay.
+        read falls back to sleeping out the rest of the delay; a ``TimeoutError`` takes
+        that path too, since the read itself may raise it before the deadline.
 
         ponytail: each read goes through ``get_ui_elements`` (settle + screenshot +
         hierarchy on ADB), so the cadence is ~0.3 s plus capture cost; a synchronous
@@ -380,7 +381,7 @@ class AdbActuator:
             try:
                 current = await asyncio.wait_for(self.controller.get_ui_elements(), remaining)
             except TimeoutError:
-                return None
+                current = None
             except Exception as e:  # pylint: disable=broad-exception-caught
                 logger.warning(
                     f"wait_for_delay until_stable: UI read failed ({e}); waiting full time."
