@@ -22,6 +22,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
@@ -32,6 +33,7 @@ from artemis.llm.claude_code import ChatClaudeCode, ClaudeCodeError, claude_cli_
 from artemis.llm.google.usage import usage_from_message
 from artemis.llm.reliability import FailureCategory, classify_failure
 from artemis.llm.router import ModelEndpoint, ModelFactory, ModelProvider
+from artemis.services.token_meter import extract_usage, format_session_summary, get_meter
 
 FAKE_BIN = "/fake/bin/claude"
 
@@ -183,6 +185,15 @@ def test_usage_reports_cache_details_and_logs_duration(monkeypatch, tool_names):
     assert "duration_api_ms=2500" in logged
     assert "cache_read=5" in logged
     assert "cache_creation=7" in logged
+
+
+def test_session_usage_summary_shows_claude_code_cache():
+    msg = ChatClaudeCode()._parse_output(_jsonl(_init(), _result()).decode(), [])
+    session_id = uuid4()
+
+    get_meter(session_id).record(extract_usage(msg))
+
+    assert "15 prompt tokens, 5 cached (cached_ratio=0.333" in format_session_summary(session_id)
 
 
 def test_with_structured_output_returns_pydantic_instance(run_cli):

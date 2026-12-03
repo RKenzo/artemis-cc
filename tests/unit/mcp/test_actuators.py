@@ -208,6 +208,35 @@ async def test_wait_shorter_than_poll_behaves_as_before(actuator):
     actuator.controller.get_ui_elements.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_wait_until_stable_needs_two_consecutive_equal_reads(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(
+        side_effect=[[{"text": "A"}], [{"text": "B"}], [{"text": "A"}], [{"text": "A"}]]
+    )
+    res = await actuator.wait_for_delay(2000, until_stable=True)
+    assert "stable" in res.message
+    assert actuator.controller.get_ui_elements.await_count == 4
+
+
+@pytest.mark.asyncio
+async def test_wait_without_until_stable_never_reads_the_screen(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(return_value=[{"text": "Home"}])
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(100)
+    assert time.monotonic() - start >= 0.1
+    assert res.message == "Waited 100ms."
+    actuator.controller.get_ui_elements.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_wait_until_stable_read_timeout_error_falls_back_to_plain_wait(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(side_effect=TimeoutError("adb read timed out"))
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(200, until_stable=True)
+    assert time.monotonic() - start >= 0.2
+    assert res.message == "Waited 200ms."
+
+
 def test_partial_capabilities_are_reported():
     partial = MockActuator(capabilities=frozenset({"click_sequence"}))
     assert partial.capabilities() == frozenset({"click_sequence"})
