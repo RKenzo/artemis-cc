@@ -20,8 +20,9 @@ and ``ANTHROPIC_API_KEY`` is dropped from the child environment. With
 ``ARTEMIS_CLAUDE_CODE_USE_API_KEY=1`` any ``claude`` login is accepted (a Console account is
 billed on the Anthropic API) and ``ANTHROPIC_API_KEY`` is kept, so billing and rate limits
 belong to the Console organization that owns the key; without the key, runs stay on the
-subscription. The conversation travels on stdin as a single stream-json user message (images as base64 blocks) and the
-answer is read from the stream-json ``result`` line. Tool calling is emulated
+subscription. The conversation travels on stdin as a single stream-json user message
+with one text block per message (images as base64 blocks) and the answer is read from
+the stream-json ``result`` line. Tool calling is emulated
 with ``--json-schema``: the bound tool catalog goes into the system prompt and
 the model answers ``{text, tool_calls[{name, args}]}``, which is re-validated
 here before becoming ``AIMessage.tool_calls``. ``with_structured_output`` comes
@@ -272,6 +273,10 @@ class ChatClaudeCode(BaseChatModel):
         return "\n\n".join(p for p in parts if p)
 
     def _stdin_payload(self, messages: list[BaseMessage]) -> bytes:
+        """One text block per message (an image splits it in place), so a call's payload is a
+        block-aligned prefix of the next call's whenever the history is unchanged and the CLI
+        prompt cache can read it.
+        """
         blocks: list[dict] = []
         pending: list[str] = []
 
@@ -303,7 +308,7 @@ class ChatClaudeCode(BaseChatModel):
                     for c in message.tool_calls
                 ]
                 pending.append(f"\ntool_calls: {json.dumps(calls, ensure_ascii=False)}")
-        flush()
+            flush()
         if not blocks:
             blocks.append({"type": "text", "text": "(empty)"})
         line = {"type": "user", "message": {"role": "user", "content": blocks}}
