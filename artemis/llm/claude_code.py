@@ -22,7 +22,8 @@ answer is read from the stream-json ``result`` line. Tool calling is emulated
 with ``--json-schema``: the bound tool catalog goes into the system prompt and
 the model answers ``{text, tool_calls[{name, args}]}``, which is re-validated
 here before becoming ``AIMessage.tool_calls``. ``with_structured_output`` comes
-from LangChain's default implementation over ``bind_tools``.
+from LangChain's default implementation over ``bind_tools``. Usage reports the prompt
+cache in ``input_token_details`` and each call logs its ``duration_api_ms``.
 
 Failures raise ``ClaudeCodeError`` carrying an HTTP-like ``status_code`` so
 ``artemis.llm.reliability.classify_failure`` picks retry/fallback correctly.
@@ -358,16 +359,21 @@ class ChatClaudeCode(BaseChatModel):
             raise ClaudeCodeError(f"Claude Code produced no result{hint}", status_code=502)
 
         usage = result.get("usage") or {}
-        input_tokens = sum(
-            int(usage.get(k) or 0)
-            for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-        )
+        cache_read = int(usage.get("cache_read_input_tokens") or 0)
+        cache_creation = int(usage.get("cache_creation_input_tokens") or 0)
+        input_tokens = int(usage.get("input_tokens") or 0) + cache_read + cache_creation
         output_tokens = int(usage.get("output_tokens") or 0)
         usage_metadata = {
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
             "total_tokens": input_tokens + output_tokens,
+            "input_token_details": {"cache_read": cache_read, "cache_creation": cache_creation},
         }
+        logger.info(
+            f"Claude Code call ({self.model}): duration_api_ms={result.get('duration_api_ms')}"
+            f" duration_ms={result.get('duration_ms')} input_tokens={input_tokens}"
+            f" cache_read={cache_read} cache_creation={cache_creation} output_tokens={output_tokens}"
+        )
         if not tool_names:
             return AIMessage(content=str(result.get("result") or ""), usage_metadata=usage_metadata)
 

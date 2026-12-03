@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: carry until_stable on wait_for_delay.
 
 """MCP-backed action executor for the FlashRunner.
 
@@ -369,7 +371,15 @@ class McpActionExecutor:
             )
 
         if raw_name == "wait_for_delay":
-            return "wait_for_delay", {"time_in_ms": args.get("time_in_ms", 1000)}, None, {}
+            return (
+                "wait_for_delay",
+                {
+                    "time_in_ms": args.get("time_in_ms", 1000),
+                    "until_stable": args.get("until_stable") is True,
+                },
+                None,
+                {},
+            )
 
         if raw_name == "wait_for_text":
             return (

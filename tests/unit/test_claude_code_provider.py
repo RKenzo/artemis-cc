@@ -21,6 +21,8 @@ import stat
 import subprocess
 import sys
 from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
@@ -28,8 +30,10 @@ import pytest
 
 from artemis.llm import claude_code
 from artemis.llm.claude_code import ChatClaudeCode, ClaudeCodeError, claude_cli_status
+from artemis.llm.google.usage import usage_from_message
 from artemis.llm.reliability import FailureCategory, classify_failure
 from artemis.llm.router import ModelEndpoint, ModelFactory, ModelProvider
+from artemis.services.token_meter import extract_usage, format_session_summary, get_meter
 
 FAKE_BIN = "/fake/bin/claude"
 
@@ -135,7 +139,12 @@ def test_bind_tools_returns_tool_calls_and_passes_enum_schema(run_cli):
     assert msg.tool_calls[0]["name"] == "TapArgs"
     assert msg.tool_calls[0]["args"] == {"x": 1, "y": 2}
     assert msg.tool_calls[0]["id"].startswith("cc-")
-    assert msg.usage_metadata == {"input_tokens": 15, "output_tokens": 3, "total_tokens": 18}
+    assert msg.usage_metadata == {
+        "input_tokens": 15,
+        "output_tokens": 3,
+        "total_tokens": 18,
+        "input_token_details": {"cache_read": 5, "cache_creation": 0},
+    }
     cmd = calls[0]["cmd"]
     assert cmd[0] == FAKE_BIN
     assert cmd[cmd.index("--model") + 1] == "sonnet"
@@ -147,6 +156,44 @@ def test_bind_tools_returns_tool_calls_and_passes_enum_schema(run_cli):
     system = calls[0]["system"]
     assert system.startswith("be precise")
     assert '"name": "TapArgs"' in system
+
+
+@pytest.mark.parametrize("tool_names", [[], ["TapArgs"]])
+def test_usage_reports_cache_details_and_logs_duration(monkeypatch, tool_names):
+    usage = {
+        "input_tokens": 10,
+        "cache_read_input_tokens": 5,
+        "cache_creation_input_tokens": 7,
+        "output_tokens": 3,
+    }
+    fields = {"usage": usage, "duration_api_ms": 2500, "duration_ms": 2700}
+    result = (
+        _structured("", [{"name": "TapArgs", "args": {"x": 1, "y": 2}}])
+        if tool_names
+        else _result()
+    )
+    result.update(fields)
+    fake_logger = Mock()
+    monkeypatch.setattr(claude_code, "logger", fake_logger)
+
+    msg = ChatClaudeCode()._parse_output(_jsonl(_init(), result).decode(), tool_names)
+
+    assert msg.usage_metadata["input_tokens"] == 22
+    assert msg.usage_metadata["input_token_details"] == {"cache_read": 5, "cache_creation": 7}
+    assert usage_from_message(msg)["cached_tokens"] == 5
+    logged = " ".join(str(c.args[0]) for c in fake_logger.info.call_args_list)
+    assert "duration_api_ms=2500" in logged
+    assert "cache_read=5" in logged
+    assert "cache_creation=7" in logged
+
+
+def test_session_usage_summary_shows_claude_code_cache():
+    msg = ChatClaudeCode()._parse_output(_jsonl(_init(), _result()).decode(), [])
+    session_id = uuid4()
+
+    get_meter(session_id).record(extract_usage(msg))
+
+    assert "15 prompt tokens, 5 cached (cached_ratio=0.333" in format_session_summary(session_id)
 
 
 def test_with_structured_output_returns_pydantic_instance(run_cli):

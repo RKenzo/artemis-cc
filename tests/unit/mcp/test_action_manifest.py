@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: classify the wait_for_delay parameters the Flash prompt quotes.
 
 """Prompt <-> manifest consistency and actuator contract tests.
 
@@ -56,7 +58,9 @@ SCOPED_PROMPT_FILES = [
 # apply_operator_prompt_contract. Anything new landing here should be a conscious
 # decision.
 #: Backticked identifiers in prompts that are parameters or note keys, not tools.
-NON_TOOL_IDENTIFIERS = frozenset({"analysis", "task_plan", "tool_enum", "target_description"})
+NON_TOOL_IDENTIFIERS = frozenset(
+    {"analysis", "task_plan", "tool_enum", "target_description", "time_in_ms", "until_stable"}
+)
 
 _TOOL_REF = re.compile(r"(?:`([a-z][a-z0-9_]{2,})`|\b([a-z][a-z0-9_]{2,})\()")
 

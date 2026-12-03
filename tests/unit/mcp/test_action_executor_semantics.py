@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover until_stable translation of wait_for_delay.
 
 """Targets are either observed (an element index) or described (coordinates).
 
@@ -347,3 +349,17 @@ def test_click_sequence_accepts_a_serialized_pair_list():
         _state(),
     )
     assert wire_args["sequence"] == [[500, 600], [10, 10]]
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({"time_in_ms": 2000, "until_stable": True}, True),
+        ({"time_in_ms": 2000}, False),
+        ({"time_in_ms": 2000, "until_stable": "true"}, False),
+    ],
+)
+def test_wait_for_delay_carries_until_stable_only_when_strictly_true(args, expected):
+    wire_name, wire_args, _, _ = _make_executor()._translate("wait_for_delay", args, _state())
+    assert wire_name == "wait_for_delay"
+    assert wire_args == {"time_in_ms": 2000, "until_stable": expected}

@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: add the optional until_stable parameter to wait_for_delay.
 
 """The canonical device-action manifest: every dialect of every action, side by side.
 
@@ -222,7 +224,7 @@ async def _wire_manage_app(actuator: Any, a: dict[str, Any]) -> ActionResult:
 
 
 async def _wire_wait_for_delay(actuator: Any, a: dict[str, Any]) -> ActionResult:
-    return await actuator.wait_for_delay(a["time_in_ms"])
+    return await actuator.wait_for_delay(a["time_in_ms"], until_stable=a["until_stable"])
 
 
 async def _wire_wait_for_text(actuator: Any, a: dict[str, Any]) -> ActionResult:
@@ -629,11 +631,27 @@ _SPECS: tuple[ActionSpec, ...] = (
                     " or plan (e.g., 2000 for 2s, 5000 for 5s, 60000 for 1 minute,"
                     " 180000 for 3 minutes, 300000 for 5 minutes).",
                 ),
+                ParamSpec(
+                    "until_stable",
+                    bool,
+                    "Optional. When true, the wait ends as soon as the screen stops changing"
+                    " (two consecutive UI reads ~0.3 s apart are identical), never exceeding"
+                    " time_in_ms. Use it for loading and screen transitions; leave it false for"
+                    " video playback, ad countdowns or any duration the task requires.",
+                    required=False,
+                    default=False,
+                ),
             ),
         ),
         wire=WireDialect(
-            description="Wait for a fixed number of milliseconds.",
-            params=(ParamSpec("time_in_ms", int),),
+            description=(
+                "Wait a number of milliseconds; with until_stable, stop early once the UI"
+                " hierarchy stops changing."
+            ),
+            params=(
+                ParamSpec("time_in_ms", int),
+                ParamSpec("until_stable", bool, required=False, default=False),
+            ),
             bind=_wire_wait_for_delay,
         ),
     ),

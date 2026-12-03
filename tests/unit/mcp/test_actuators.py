@@ -11,14 +11,21 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover the until_stable option of wait_for_delay.
 
 """Actuator layer tests: coordinate conversion, message parity, driver dispatch."""
+
+import asyncio
+import itertools
+import time
+from unittest.mock import AsyncMock
 
 import pytest
 
 from artemis.mcp.action_manifest import DEVICE_ACTIONS
 from artemis.mcp.action_types import ActionCode
-from artemis.mcp.actuators import Actuator, AdbActuator, MockActuator
+from artemis.mcp.actuators import Actuator, AdbActuator, MockActuator, adb
 
 
 @pytest.fixture
@@ -127,6 +134,107 @@ async def test_wait_for_delay(actuator):
     res = await actuator.wait_for_delay(1)
     assert res.ok
     assert res.message == "Waited 1ms."
+
+
+@pytest.fixture
+def fast_poll(monkeypatch):
+    monkeypatch.setattr(adb, "_STABLE_POLL_S", 0.01)
+
+
+@pytest.mark.asyncio
+async def test_wait_until_stable_returns_early(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(return_value=[{"text": "Home"}])
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(2000, until_stable=True)
+    assert res.ok
+    assert "stable" in res.message
+    assert res.duration_ms < 2000
+    assert actuator.controller.get_ui_elements.await_count == 2
+    assert time.monotonic() - start < 1
+
+
+@pytest.mark.asyncio
+async def test_wait_until_stable_waits_full_time_when_screen_keeps_changing(actuator, fast_poll):
+    counter = itertools.count()
+    actuator.controller.get_ui_elements = AsyncMock(
+        side_effect=lambda: [{"text": str(next(counter))}]
+    )
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(200, until_stable=True)
+    assert time.monotonic() - start >= 0.2
+    assert res.ok
+    assert res.message == "Waited 200ms."
+
+
+@pytest.mark.asyncio
+async def test_wait_until_stable_read_failure_falls_back_to_plain_wait(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(side_effect=RuntimeError("adb gone"))
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(200, until_stable=True)
+    assert time.monotonic() - start >= 0.2
+    assert res.ok
+    assert res.message.startswith("Waited")
+
+
+@pytest.mark.asyncio
+async def test_wait_until_stable_empty_read_is_not_stable(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(return_value=[])
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(200, until_stable=True)
+    assert time.monotonic() - start >= 0.2
+    assert res.ok
+    assert res.message.startswith("Waited")
+
+
+@pytest.mark.asyncio
+async def test_wait_until_stable_slow_read_never_exceeds_limit(actuator, fast_poll):
+    async def slow_read():
+        await asyncio.sleep(5)
+        return [{"text": "late"}]
+
+    actuator.controller.get_ui_elements = slow_read
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(200, until_stable=True)
+    assert time.monotonic() - start < 1
+    assert res.ok
+
+
+@pytest.mark.asyncio
+async def test_wait_shorter_than_poll_behaves_as_before(actuator):
+    actuator.controller.get_ui_elements = AsyncMock(return_value=[{"text": "Home"}])
+    res = await actuator.wait_for_delay(100, until_stable=True)
+    assert res.ok
+    assert res.message == "Waited 100ms."
+    actuator.controller.get_ui_elements.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_wait_until_stable_needs_two_consecutive_equal_reads(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(
+        side_effect=[[{"text": "A"}], [{"text": "B"}], [{"text": "A"}], [{"text": "A"}]]
+    )
+    res = await actuator.wait_for_delay(2000, until_stable=True)
+    assert "stable" in res.message
+    assert actuator.controller.get_ui_elements.await_count == 4
+
+
+@pytest.mark.asyncio
+async def test_wait_without_until_stable_never_reads_the_screen(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(return_value=[{"text": "Home"}])
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(100)
+    assert time.monotonic() - start >= 0.1
+    assert res.message == "Waited 100ms."
+    actuator.controller.get_ui_elements.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_wait_until_stable_read_timeout_error_falls_back_to_plain_wait(actuator, fast_poll):
+    actuator.controller.get_ui_elements = AsyncMock(side_effect=TimeoutError("adb read timed out"))
+    start = time.monotonic()
+    res = await actuator.wait_for_delay(200, until_stable=True)
+    assert time.monotonic() - start >= 0.2
+    assert res.message == "Waited 200ms."
 
 
 def test_partial_capabilities_are_reported():

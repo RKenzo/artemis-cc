@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: send until_stable waits through the action session.
 
 """Single-action execution and turn-input helpers for the Validator.
 
@@ -72,11 +74,13 @@ async def exec_action(
     The Operator's internal verbs (tap, long_press_on, focus_and_input_text, ...)
     are translated to canonical tool calls in ``to_canonical_call`` using the
     ``normalized_coordinates`` the Operator already computed. Success comes from
-    the structured ``ActionResult.ok`` -- no string parsing.
+    the structured ``ActionResult.ok`` -- no string parsing. A plain
+    ``wait_for_delay`` sleeps locally; one with ``until_stable`` goes through the
+    session so the actuator can end it once the screen holds still.
     """
     action_name = action_item.get("action")
 
-    if action_name == "wait_for_delay":
+    if action_name == "wait_for_delay" and not action_item.get("until_stable"):
         time_in_ms = action_item.get("time_in_ms", 0)
         logger.info(f"Validator performing wait_for_delay for {time_in_ms}ms...")
         await asyncio.sleep(time_in_ms / 1000.0)

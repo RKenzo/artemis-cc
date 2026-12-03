@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: carry until_stable on wait_for_delay items.
 
 import json
 from typing import Any
@@ -1389,6 +1391,9 @@ class OperatorNode:
                 time_in_ms = int(time_in_ms)
             except (ValueError, TypeError):
                 return [], f"Error: Invalid time_in_ms value {time_in_ms}."
-            return [{"action": "wait_for_delay", "time_in_ms": time_in_ms}], None
+            item = {"action": "wait_for_delay", "time_in_ms": time_in_ms}
+            if args.get("until_stable") is True:
+                item["until_stable"] = True
+            return [item], None
 
         return [], f"Error: Unsupported tool name '{tool_name}'."

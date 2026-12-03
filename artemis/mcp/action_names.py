@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: carry until_stable on wait_for_delay.
 
 """The one place where the historical verb split is resolved.
 
@@ -167,6 +169,9 @@ def to_canonical_call(
         return "open_link", {"url": action_item.get("url", "")}
 
     if verb == "wait_for_delay":
-        return "wait_for_delay", {"time_in_ms": action_item.get("time_in_ms", 0)}
+        return "wait_for_delay", {
+            "time_in_ms": action_item.get("time_in_ms", 0),
+            "until_stable": action_item.get("until_stable") is True,
+        }
 
     raise ValueError(f"Unsupported action: {verb}")
