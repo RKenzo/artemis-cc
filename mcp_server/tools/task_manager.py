@@ -101,17 +101,20 @@ def _reconcile_task_state(
 
     Returns ``(current_status, pid, is_alive)`` and persists any correction back
     to status.json (including recovering from a previously misreported failure).
+    Only the corrected fields are merged under the status lock, and ``status_data``
+    is refreshed from disk, so a result the worker saved after ``status_data`` was
+    read is neither overwritten nor missing from this poll.
     """
     current_status = status_data.get("status", "unknown")
     pid = status_data.get("pid")
-    dirty = False
+    changed: set[str] = set()
 
     # "success" is a legacy alias for the canonical "completed" terminal
     # status; consumers of this reconcile must only ever see "completed".
     if current_status == "success":
         current_status = "completed"
         status_data["status"] = "completed"
-        dirty = True
+        changed.add("status")
 
     db_status: str | None = None
     db_pid: int | None = None
@@ -135,7 +138,7 @@ def _reconcile_task_state(
     if db_pid and db_pid != pid:
         pid = db_pid
         status_data["pid"] = pid
-        dirty = True
+        changed.add("pid")
 
     # The DB terminal verdict only fills in a status.json that has not reached a
     # terminal state itself, or corrects a liveness-inferred failure. It never
@@ -150,11 +153,13 @@ def _reconcile_task_state(
         if current_status != canonical:
             current_status = canonical
             status_data["status"] = canonical
+            changed.add("status")
             if canonical != "failed" and status_data.get("error") == _LIVENESS_FAILURE_ERROR:
                 status_data["error"] = None
+                changed.add("error")
             if not status_data.get("end_time"):
                 status_data["end_time"] = time.time()
-            dirty = True
+                changed.add("end_time")
         is_alive = False
     elif current_status in ("running", "pending"):
         if not pid:
@@ -183,8 +188,12 @@ def _reconcile_task_state(
     else:
         is_alive = False
 
-    if dirty:
-        trace_store.write_status(trace_id, status_data)
+    if changed:
+        merged = trace_store.update_trace_fields(
+            trace_id, **{key: status_data[key] for key in changed}
+        )
+        if merged:
+            status_data.update(merged)
     return current_status, pid, is_alive
 
 
@@ -301,7 +310,7 @@ def mobile_manage_task(
                         if isinstance(d_info, dict) and d_info.get("device_id"):
                             device_serial = d_info["device_id"]
                             status_data["device_serial"] = device_serial
-                            trace_store.write_status(trace_id, status_data)
+                            trace_store.update_trace_device_serial(trace_id, device_serial)
                     except (ValueError, TypeError, OSError):
                         # Malformed device_info or failed cache write: the
                         # serial simply stays unknown for this poll.
@@ -318,7 +327,7 @@ def mobile_manage_task(
                     if owner.pid == pid or owner.session_id == trace_id:
                         device_serial = owner.device_id
                         status_data["device_serial"] = device_serial
-                        trace_store.write_status(trace_id, status_data)
+                        trace_store.update_trace_device_serial(trace_id, device_serial)
                         break
             except OSError:
                 # Lock-owner probe / cache write failed: serial stays unknown.
@@ -518,7 +527,7 @@ def mobile_manage_task(
                     if dev_owner.session_id and str(dev_owner.session_id) == trace_id:
                         pid = dev_owner.pid
                         status_data["pid"] = pid
-                        trace_store.write_status(trace_id, status_data)
+                        trace_store.update_trace_pid(trace_id, pid)
                         break
             except OSError as exc:
                 # Without a resolved pid the stop falls back to the

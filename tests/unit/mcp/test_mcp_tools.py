@@ -32,6 +32,7 @@ from mcp_server.tools import (
     mobile_run_task,
 )
 from artemis.runtime import trace_store
+from mcp_server.tools.task_manager import _reconcile_task_state
 
 
 @pytest.fixture
@@ -655,3 +656,101 @@ async def test_mobile_inspect_trace_search_uses_the_shared_history_search(temp_t
 
     empty = await mobile_inspect_trace(action="search", trace_id=trace_id)
     assert empty["error"] == "Missing parameter"
+
+
+def _db_session(traces_dir, trace_id, status):
+    """Write the DataEngine ``sessions`` row that ``mobile_manage_task`` reconciles against."""
+    import sqlite3
+
+    conn = sqlite3.connect(os.path.join(traces_dir, "data_engine.db"))
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS sessions"
+        " (session_id TEXT PRIMARY KEY, status TEXT, pid INTEGER, start_time REAL)"
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO sessions (session_id, status, start_time) VALUES (?, ?, ?)",
+        (trace_id, status, 1000.0),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _end_session_and_poll(traces_dir, trace_id, status, output):
+    """Close the run through the agent and poll ``mobile_manage_task`` as the session closes."""
+    from third_party.mobile_use.sdk.agent import AgentBase
+
+    polls = []
+    context = MagicMock()
+
+    def _close_and_poll(closed_status):
+        _db_session(traces_dir, trace_id, closed_status)
+        polls.append(mobile_manage_task(action="status", trace_id=trace_id))
+
+    context.data_engine.end_session.side_effect = _close_and_poll
+    AgentBase._end_session_with_result(context, trace_id, status, output)
+    context.data_engine.end_session.assert_called_once_with(status)
+    return polls[0]
+
+
+def test_poll_as_the_session_completes_returns_the_report(temp_trace_env):
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+    report = {"status": "completed", "explanation": "Battery is 80%"}
+
+    res = _end_session_and_poll(temp_trace_env, trace_id, "completed", report)
+
+    assert res["status"] == "completed"
+    assert res["result"] == report
+
+
+def test_poll_as_the_session_fails_keeps_error_without_result(temp_trace_env):
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+
+    res = _end_session_and_poll(
+        temp_trace_env, trace_id, "failed", {"status": "failed", "explanation": "x"}
+    )
+
+    assert res["status"] == "failed"
+    assert "result" not in res
+    assert res["error"] is None
+
+
+def test_end_session_without_status_json_writes_nothing(temp_trace_env):
+    from third_party.mobile_use.sdk.agent import AgentBase
+
+    trace_id = str(uuid.uuid4())
+    context = MagicMock()
+
+    AgentBase._end_session_with_result(context, trace_id, "completed", {"status": "completed"})
+
+    assert not os.path.exists(trace_store.get_status_path(trace_id))
+    context.data_engine.end_session.assert_called_once_with("completed")
+
+
+def test_end_session_with_no_output_keeps_result_null(temp_trace_env):
+    from third_party.mobile_use.sdk.agent import AgentBase
+
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+
+    AgentBase._end_session_with_result(MagicMock(), trace_id, "completed", None)
+
+    assert trace_store.read_status(trace_id)["result"] is None
+
+
+def test_reconcile_keeps_a_result_saved_after_status_was_read(temp_trace_env):
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+    stale = trace_store.read_status(trace_id)
+    report = {"status": "completed", "explanation": "Battery is 80%"}
+    trace_store.update_trace_fields(trace_id, result=report)
+    _db_session(temp_trace_env, trace_id, "completed")
+
+    current_status, _pid, _alive = _reconcile_task_state(trace_id, stale)
+
+    assert current_status == "completed"
+    assert stale["result"] == report
+    saved = trace_store.read_status(trace_id)
+    assert saved["status"] == "completed"
+    assert saved["result"] == report

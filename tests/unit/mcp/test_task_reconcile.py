@@ -35,7 +35,7 @@ def no_persistence(monkeypatch):
     """Keep reconciliation in-memory: no DB, no status writes, no lock queries."""
     monkeypatch.setattr(task_manager, "_find_data_engine_db", lambda: None)
     monkeypatch.setattr(task_manager, "_session_tracked_by_lock", lambda _tid: False)
-    monkeypatch.setattr(task_manager.trace_store, "write_status", lambda *_a, **_k: None)
+    monkeypatch.setattr(task_manager.trace_store, "update_trace_fields", lambda *_a, **_k: None)
     monkeypatch.setattr(task_manager.trace_store, "update_trace_status", lambda *_a, **_k: None)
     monkeypatch.setattr(task_manager, "notify", lambda *_a, **_k: None)
 

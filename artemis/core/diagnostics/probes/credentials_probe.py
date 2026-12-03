@@ -70,8 +70,9 @@ class LLMCredentialsProbe(BaseProbe):
         use_api_key = opted_in and bool(os.environ.get("ANTHROPIC_API_KEY"))
         if use_api_key:
             active_hint = (
-                "Claude Code (claude -p) drives every agent with ANTHROPIC_API_KEY, billing the "
-                "Anthropic API (ARTEMIS_CLAUDE_CODE_USE_API_KEY=1)."
+                "Claude Code (claude -p) drives every agent with ANTHROPIC_API_KEY "
+                "(ARTEMIS_CLAUDE_CODE_USE_API_KEY=1); billing and rate limits belong to the "
+                "Console organization that owns the key."
             )
         elif opted_in:
             active_hint = (

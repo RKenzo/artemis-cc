@@ -102,6 +102,124 @@ async def test_android_driver_with_mock_adb():
     mock_adb_device.shell.assert_called_with("input keyevent 4")
 
 
+_LAUNCHER = "android.intent.category.LAUNCHER"
+_RESOLVE_HEADER = "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false"
+
+
+def _launch_calls(pkg: str) -> tuple[list[str], list[str], list[str]]:
+    """Return the resolve, query and monkey argv expected for ``pkg``."""
+    resolve = ["cmd", "package", "resolve-activity", "--brief", "-c", _LAUNCHER, pkg]
+    query = ["cmd", "package", "query-activities", "--brief", "-c", _LAUNCHER, pkg]
+    monkey = ["monkey", "-p", pkg, "-c", _LAUNCHER, "1"]
+    return resolve, query, monkey
+
+
+def _adb_driver_with_shell(side_effect) -> tuple[AndroidAdbDriver, MagicMock]:
+    """Build an ``AndroidAdbDriver`` whose device shell answers with ``side_effect``."""
+    mock_adb_client = MagicMock()
+    mock_adb_device = MagicMock()
+    mock_adb_device.shell.side_effect = side_effect
+    mock_adb_client.device.return_value = mock_adb_device
+    driver = AndroidAdbDriver(
+        device_id="emulator-5554", adb_client=mock_adb_client, width=1080, height=2400
+    )
+    return driver, mock_adb_device
+
+
+def _shell_args(device: MagicMock) -> list:
+    """Return the first positional argument of every shell call."""
+    return [c.args[0] for c in device.shell.call_args_list]
+
+
+@pytest.mark.asyncio
+async def test_android_launch_app_starts_resolved_activity():
+    pkg = "com.android.settings"
+    resolve, _, _ = _launch_calls(pkg)
+    driver, device = _adb_driver_with_shell(
+        [
+            f"{_RESOLVE_HEADER}\ncom.android.settings/.Settings",
+            "Starting: Intent { cmp=com.android.settings/.Settings }",
+        ]
+    )
+
+    assert await driver.launch_app(pkg) is True
+    assert _shell_args(device) == [resolve, ["am", "start", "-n", "com.android.settings/.Settings"]]
+
+
+@pytest.mark.asyncio
+async def test_android_launch_app_chooser_starts_first_queried_activity():
+    pkg = "pkg"
+    resolve, query, _ = _launch_calls(pkg)
+    driver, device = _adb_driver_with_shell(
+        [
+            f"{_RESOLVE_HEADER}\nandroid/com.android.internal.app.ResolverActivity",
+            "2 activities found:\n"
+            "  Activity #0:\n"
+            f"    {_RESOLVE_HEADER}\n"
+            "    pkg/.A\n"
+            "  Activity #1:\n"
+            f"    {_RESOLVE_HEADER}\n"
+            "    pkg/.B",
+            "Starting: Intent { cmp=pkg/.A }",
+        ]
+    )
+
+    assert await driver.launch_app(pkg) is True
+    assert _shell_args(device) == [resolve, query, ["am", "start", "-n", "pkg/.A"]]
+
+
+@pytest.mark.asyncio
+async def test_android_launch_app_falls_back_to_monkey_when_unresolved():
+    pkg = "pkg"
+    resolve, query, monkey = _launch_calls(pkg)
+    driver, device = _adb_driver_with_shell(["No activity found", "No activities found", ""])
+
+    assert await driver.launch_app(pkg) is True
+    assert _shell_args(device) == [resolve, query, monkey]
+
+
+@pytest.mark.asyncio
+async def test_android_launch_app_falls_back_to_monkey_when_am_start_errors():
+    pkg = "pkg"
+    _, _, monkey = _launch_calls(pkg)
+    driver, device = _adb_driver_with_shell(
+        [
+            f"{_RESOLVE_HEADER}\npkg/.Main",
+            "Starting: Intent { cmp=pkg/.Main }\n"
+            "Error type 3\n"
+            "Error: Activity class {pkg/pkg.Main} does not exist.",
+            "",
+        ]
+    )
+
+    assert await driver.launch_app(pkg) is True
+    calls = _shell_args(device)
+    assert len(calls) == 3
+    assert calls[-1] == monkey
+
+
+@pytest.mark.asyncio
+async def test_android_launch_app_component_named_error_is_not_a_failure():
+    pkg = "pkg"
+    resolve, _, _ = _launch_calls(pkg)
+    driver, device = _adb_driver_with_shell(
+        [
+            f"{_RESOLVE_HEADER}\npkg/.ErrorReportActivity",
+            "Starting: Intent { cmp=pkg/.ErrorReportActivity }",
+        ]
+    )
+
+    assert await driver.launch_app(pkg) is True
+    assert _shell_args(device) == [resolve, ["am", "start", "-n", "pkg/.ErrorReportActivity"]]
+
+
+@pytest.mark.asyncio
+async def test_android_launch_app_returns_false_when_shell_raises():
+    driver, _ = _adb_driver_with_shell(RuntimeError("offline"))
+
+    assert await driver.launch_app("pkg") is False
+
+
 @pytest.mark.asyncio
 async def test_android_driver_preserves_elements_from_combined_screen_data():
     """The combined uiautomator2 response is the authoritative live snapshot."""
