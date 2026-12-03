@@ -11,8 +11,12 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover wait_for_delay with until_stable through the wire.
 
 """End-to-end tests of the unified action server over the in-memory transport."""
+
+import time
 
 import pytest
 
@@ -44,6 +48,18 @@ async def test_click_end_to_end():
         assert actuator.action_history[-1]["action"] == "tap"
         assert actuator.action_history[-1]["x"] == 500
         assert actuator.action_history[-1]["y"] == 1000
+    finally:
+        await session.aclose()
+
+
+async def test_wait_for_delay_until_stable_end_to_end():
+    session = await _session_for(MockActuator())
+    try:
+        start = time.monotonic()
+        res = await session.call("wait_for_delay", {"time_in_ms": 5000, "until_stable": True})
+        assert res.ok
+        assert "stable" in res.message
+        assert time.monotonic() - start < 2
     finally:
         await session.aclose()
 

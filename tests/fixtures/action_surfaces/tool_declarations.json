@@ -303,6 +303,10 @@
           "time_in_ms": {
             "type": "integer",
             "description": "The exact duration to wait in milliseconds. Accurately convert the required time duration into milliseconds based on your objective or plan (e.g., 2000 for 2s, 5000 for 5s, 60000 for 1 minute, 180000 for 3 minutes, 300000 for 5 minutes)."
+          },
+          "until_stable": {
+            "type": "boolean",
+            "description": "Optional. When true, the wait ends as soon as the screen stops changing (two consecutive UI reads ~0.3 s apart are identical), never exceeding time_in_ms. Use it for loading and screen transitions; leave it false for video playback, ad countdowns or any duration the task requires."
           }
         },
         "required": [

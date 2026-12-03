@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: add the until_stable option to wait_for_delay.
 
 """The actuator protocol: what any backend must look like to drive a device.
 
@@ -86,7 +88,7 @@ class Actuator(Protocol):
 
     async def manage_app(self, action: str, app_name: str) -> ActionResult: ...
 
-    async def wait_for_delay(self, time_in_ms: int) -> ActionResult: ...
+    async def wait_for_delay(self, time_in_ms: int, until_stable: bool = False) -> ActionResult: ...
 
     async def wait_for_text(
         self, text: str, wait_state: str | None = None, timeout_ms: int | None = None

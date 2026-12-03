@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: add the until_stable option to wait_for_delay.
 
 """ADB-backed actuator: the reference implementation of the actuator contract.
 
@@ -40,6 +42,8 @@ from third_party.mobile_use.utils.logger import get_logger
 logger = get_logger(__name__)
 
 __all__ = ["AdbActuator", "find_element_at_coords", "ensure_focus_at_coords"]
+
+_STABLE_POLL_S = 0.3
 
 
 def find_element_at_coords(elements: list[dict], x: int, y: int) -> dict | None:
@@ -331,14 +335,67 @@ class AdbActuator:
             code=ActionCode.INVALID_ARGS,
         )
 
-    async def wait_for_delay(self, time_in_ms: int) -> ActionResult:
+    async def wait_for_delay(self, time_in_ms: int, until_stable: bool = False) -> ActionResult:
+        """Wait ``time_in_ms``; with ``until_stable``, stop early once the UI hierarchy holds still.
+
+        A requested wait no longer than one poll interval just sleeps, as before.
+        """
         delay_s = max(0.0, float(time_in_ms) / 1000.0)
-        await asyncio.sleep(delay_s)
+        if until_stable and delay_s > _STABLE_POLL_S:
+            elapsed_ms = await self._wait_until_stable(delay_s)
+            if elapsed_ms is not None:
+                return ActionResult.success(
+                    "wait_for_delay",
+                    f"Screen stable after {elapsed_ms}ms (limit {int(time_in_ms)}ms).",
+                    duration_ms=elapsed_ms,
+                )
+        else:
+            await asyncio.sleep(delay_s)
         return ActionResult.success(
             "wait_for_delay",
             f"Waited {time_in_ms}ms.",
             duration_ms=int(time_in_ms),
         )
+
+    async def _wait_until_stable(self, delay_s: float) -> int | None:
+        """Poll the UI hierarchy about every ``_STABLE_POLL_S`` until two consecutive reads match.
+
+        Returns the elapsed milliseconds when the screen held still, or ``None`` once
+        the full delay has elapsed: the screen never settled, a read failed or came
+        back empty (the ADB driver swallows hierarchy errors into an empty list, which
+        must not count as "stable"), or a read outlived the deadline. A failed or empty
+        read falls back to sleeping out the rest of the delay.
+
+        ponytail: each read goes through ``get_ui_elements`` (settle + screenshot +
+        hierarchy on ADB), so the cadence is ~0.3 s plus capture cost; a synchronous
+        driver call that blocks the loop can overshoot the deadline by one read.
+        Add a hierarchy-only driver read if the cadence matters.
+        """
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        deadline = start + delay_s
+        previous: list | None = None
+        while (remaining := deadline - loop.time()) > 0:
+            read_start = loop.time()
+            try:
+                current = await asyncio.wait_for(self.controller.get_ui_elements(), remaining)
+            except TimeoutError:
+                return None
+            except Exception as e:  # pylint: disable=broad-exception-caught
+                logger.warning(
+                    f"wait_for_delay until_stable: UI read failed ({e}); waiting full time."
+                )
+                current = None
+            if not current:
+                await asyncio.sleep(max(0.0, deadline - loop.time()))
+                return None
+            if current == previous:
+                return int((loop.time() - start) * 1000)
+            previous = current
+            await asyncio.sleep(
+                max(0.0, min(_STABLE_POLL_S - (loop.time() - read_start), deadline - loop.time()))
+            )
+        return None
 
     async def wait_for_text(
         self, text: str, wait_state: str | None = None, timeout_ms: int | None = None

@@ -766,12 +766,17 @@
     }
   },
   "wait_for_delay": {
-    "description": "Wait for a fixed number of milliseconds.",
+    "description": "Wait a number of milliseconds; with until_stable, stop early once the UI hierarchy stops changing.",
     "inputSchema": {
       "properties": {
         "time_in_ms": {
           "title": "Time In Ms",
           "type": "integer"
+        },
+        "until_stable": {
+          "default": false,
+          "title": "Until Stable",
+          "type": "boolean"
         }
       },
       "required": [

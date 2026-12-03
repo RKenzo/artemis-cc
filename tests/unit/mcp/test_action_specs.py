@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: pin until_stable as an optional boolean of wait_for_delay.
 
 """The canonical action manifest's conformance suite.
 
@@ -242,3 +244,14 @@ def test_manifest_wait_for_delay_uses_milliseconds():
     fields = set(tool_declaration("wait_for_delay").parameters["properties"])
     assert "seconds" not in fields
     assert "time_in_ms" in fields
+
+
+def test_wait_for_delay_until_stable_is_optional_boolean():
+    parameters = tool_declaration("wait_for_delay").parameters
+    assert parameters["properties"]["until_stable"]["type"] == "boolean"
+    assert "until_stable" not in parameters.get("required", [])
+    wire = ACTION_SPECS["wait_for_delay"].wire
+    assert wire is not None
+    wire_param = next(p for p in wire.params if p.name == "until_stable")
+    assert wire_param.required is False
+    assert wire_param.default is False
