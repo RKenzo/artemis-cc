@@ -69,6 +69,19 @@ def _escape_for_adb_text(s: str) -> str:
     )
 
 
+_LAUNCHER_CATEGORY = "android.intent.category.LAUNCHER"
+_AM_START_ERROR_PREFIXES = ("Error", "Exception", "Security exception")
+
+
+def _first_component(listing: str, package_name: str) -> str | None:
+    """Return the first ``<package>/<activity>`` line of a ``cmd package`` listing."""
+    prefix = f"{package_name}/"
+    return next(
+        (line.strip() for line in listing.splitlines() if line.strip().startswith(prefix)),
+        None,
+    )
+
+
 class AndroidAdbDriver(BaseDeviceDriver):
     """Android device driver using ADB and UIAutomator2."""
 
@@ -383,9 +396,40 @@ class AndroidAdbDriver(BaseDeviceDriver):
             return False
 
     async def launch_app(self, package_name: str) -> bool:
+        """Open the app's launcher activity with ``am start -n``.
+
+        The activity is the first ``<package>/`` line of ``cmd package resolve-activity
+        --brief``; when several launcher activities make it answer with the system chooser,
+        the first one listed by ``cmd package query-activities --brief`` is used. When
+        nothing resolves or ``am start`` reports an error, fall back to ``monkey``, which
+        does not open apps on Android 17 (API 37) emulators.
+        """
         try:
-            cmd = f"monkey -p {package_name} -c android.intent.category.LAUNCHER 1"
-            await asyncio.to_thread(self.device.shell, cmd)
+            component = None
+            for query in ("resolve-activity", "query-activities"):
+                listing = await asyncio.to_thread(
+                    self.device.shell,
+                    ["cmd", "package", query, "--brief", "-c", _LAUNCHER_CATEGORY, package_name],
+                )
+                component = _first_component(str(listing), package_name)
+                if component:
+                    break
+            if component:
+                started = str(
+                    await asyncio.to_thread(self.device.shell, ["am", "start", "-n", component])
+                )
+                if not any(
+                    line.strip().startswith(_AM_START_ERROR_PREFIXES)
+                    for line in started.splitlines()
+                ):
+                    return True
+                logger.warning(
+                    f"am start failed for '{component}', falling back to monkey: {started}"
+                )
+            await asyncio.to_thread(
+                self.device.shell,
+                ["monkey", "-p", package_name, "-c", _LAUNCHER_CATEGORY, "1"],
+            )
             return True
         except Exception as e:
             logger.error(f"Launch app failed for '{package_name}': {e}")
