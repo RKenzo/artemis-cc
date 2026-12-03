@@ -158,3 +158,5 @@ Regras de import (verificadas em `pyproject.toml` e testes):
 ## Armadilhas (aprendidas pelo pipeline)
 - Ao adicionar ou trocar provider de LLM, grepe todo construtor que recebe `model_name=` (ex.: `VisualStepSummarizer`, `HistoryChunker`, `ModelEndpoint`) e repasse `provider=` explicitamente: o default é `"google"` e falha calado.
 - Ao criar flag/env que muda credencial ou cobrança de um provider, atualize no mesmo diff o texto da probe de credenciais (`credentials_probe.py`: título, summary, hint) e o `mcp_server/tools/diagnose.py`; o `doctor` não pode afirmar o modo oposto ao ativo.
+- Em `try: await asyncio.wait_for(coro, t) except TimeoutError`, a própria `coro` também pode lançar `TimeoutError`: antes de tratar como prazo esgotado, confira o relógio (`loop.time() >= deadline`); se o prazo não acabou, siga o caminho de falha da leitura (no `wait_for_delay`, dormir o restante até o `deadline`).
+- Ao citar parâmetro ou campo entre crases em prompt de agente (`.md` de `artemis/agents/*`), adicione o nome a `NON_TOOL_IDENTIFIERS` em `tests/unit/mcp/test_action_manifest.py` no mesmo commit.
