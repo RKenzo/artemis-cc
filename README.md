@@ -9,7 +9,12 @@
 >
 > **Independent fork. Not affiliated with or endorsed by Google or Anthropic. ARTEMIS is a Google project; Claude and Claude Code are trademarks of Anthropic.**
 >
-> **Terms of use:** each person runs artemis-cc with their own Claude Code, within [Anthropic's terms of use](https://code.claude.com/docs/en/legal-and-compliance). For use outside those terms, set `ARTEMIS_CLAUDE_CODE_USE_API_KEY=1`: `claude -p` then keeps `ANTHROPIC_API_KEY` from the environment and bills the Anthropic API (see `.env.example`).
+> **Terms of use:** each person runs artemis-cc with their own Claude Code, within [Anthropic's terms of use](https://code.claude.com/docs/en/legal-and-compliance). By default only a Claude subscription login is accepted: if `claude` authenticates any other way (an API key or a Console account), the call fails. For use outside those terms, set `ARTEMIS_CLAUDE_CODE_USE_API_KEY=1` (see `.env.example`):
+> - any `claude` login is accepted, including a Console account, which is billed on the Anthropic API;
+> - `claude -p` keeps `ANTHROPIC_API_KEY` from the environment; with the key, billing and rate limits belong to the Console organization that owns it;
+> - without `ANTHROPIC_API_KEY`, runs stay on the subscription and only `artemis doctor` warns about it.
+>
+> **Usage reference:** one app-exploration task used 0.3 to 0.6 million input tokens, 41% to 44% of them read from the prompt cache.
 
 <p align="center">
   <img src="./docs/assets/artemis-banner.png?v=7" alt="ARTEMIS Banner" width="100%" />
