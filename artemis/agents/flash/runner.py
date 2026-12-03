@@ -13,6 +13,7 @@
 # limitations under the License.
 #
 # Modified by RKenzo, 2026: pass the step summarizer provider to VisualStepSummarizer.
+# Modified by RKenzo, 2026: shorten Flash reasoning and batch history scrubbing on the claude_code provider.
 
 """Universal Multi-Model FlashRunner for Artemis.
 
@@ -78,6 +79,7 @@ from artemis.controllers.unified_controller import UnifiedMobileController
 from artemis.data_engine.trace import trace
 from artemis.graph.perception import _check_injected_instruction_file
 from artemis.graph.state import State
+from artemis.llm.router import ModelProvider
 from artemis.llm.structured import ParseFailure, parse_structured
 from artemis.mcp.action_executor import McpActionExecutor
 from artemis.mcp.observation import observe
@@ -90,7 +92,7 @@ from artemis.services.llm import (
     invoke_llm_with_timeout_message,
 )
 from artemis.tools.history import history_tool_declarations
-from artemis.tools.tool_wrapper import tool_result_messages
+from artemis.tools.tool_wrapper import llm_provider_name, tool_result_messages
 from artemis.utils.coordinates import (
     COORDINATE_SPACE_KEY,
     COORDINATE_SPACE_NORMALIZED,
@@ -289,17 +291,26 @@ class FlashRunner:
 
             return RobustChatModelWrapper(get_google_llm(model_name="gemini-2.5-flash"), self.ctx)
 
+    def _is_claude_code(self) -> bool:
+        """Whether the run's model is served by the ``claude -p`` provider."""
+        return llm_provider_name(self._llm) == ModelProvider.CLAUDE_CODE.value
+
     def _render_system_prompt(self, tools_declaration: list) -> str:
         """Renders the system prompt from the flash_runner.md template.
 
         Tool-teaching segments are gated on the available tool set so an absent
         tool leaves no trace in the prompt; until an actuator is wired in, the
-        full manifest set reproduces the historical prompt.
+        full manifest set reproduces the historical prompt. The reasoning-length
+        rule follows the model's provider.
         """
         prompt_path = Path(__file__).parent / "flash_runner.md"
         prompt_template = prompt_path.read_text(encoding="utf-8")
         available_tools = frozenset(t.name for t in tools_declaration)
-        return Template(prompt_template).render(goal=self.goal, available_tools=available_tools)
+        return Template(prompt_template).render(
+            goal=self.goal,
+            available_tools=available_tools,
+            provider=llm_provider_name(self._llm),
+        )
 
     # ------------------------------------------------------------------
     # Per-turn helpers (observe / think)

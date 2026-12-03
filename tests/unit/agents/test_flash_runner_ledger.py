@@ -27,6 +27,7 @@ bounded loops, and a no-tool-call turn is nudged, not terminated.
 
 import base64
 import re
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 import pytest
@@ -43,6 +44,7 @@ from artemis.agents.operator.prompts import (
 from artemis.agents.validator.tool_declarations import ToolExecutionResult
 from artemis.context import ArtemisContext
 from artemis.graph.state import State
+from artemis.llm.router import ModelProvider
 from artemis.memory.transcript import (
     EPHEMERAL_BLOCKS_KEY,
     EXECUTION_RESULT_MARKER,
@@ -161,6 +163,23 @@ def test_video_analyzer_prompt_segment_follows_availability(mock_context):
         # Session-clock / history teaching is unconditional.
         assert "T+mm:ss" in without_video
         assert "Action Execution Result" in without_video
+
+
+def _provider_llm(provider):
+    return SimpleNamespace(endpoint=SimpleNamespace(provider=provider))
+
+
+def test_system_prompt_follows_the_llm_provider(mock_context):
+    with patch("artemis.controllers.unified_controller.get_driver"):
+        runner = FlashRunner(mock_context, goal="g")
+        runner._llm = _provider_llm(ModelProvider.CLAUDE_CODE)
+        assert "two short sentences" in runner._render_system_prompt(runner._get_tools())
+
+        runner._llm = _provider_llm(ModelProvider.GOOGLE)
+        assert "one short paragraph" in runner._render_system_prompt(runner._get_tools())
+
+        runner._llm = None
+        assert "one short paragraph" in runner._render_system_prompt(runner._get_tools())
 
 
 # ---------------------------------------------------------------------------

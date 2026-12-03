@@ -167,9 +167,11 @@ def test_full_set_enum_slots_render_verbatim():
 # --- Flash prompt assembly -----------------------------------------------------------
 
 
-def _render_flash(available_tools: frozenset[str]) -> str:
+def _render_flash(available_tools: frozenset[str], provider: str | None = None) -> str:
     template_text = (REPO_ROOT / "artemis/agents/flash/flash_runner.md").read_text(encoding="utf-8")
-    return Template(template_text).render(goal="test goal", available_tools=available_tools)
+    return Template(template_text).render(
+        goal="test goal", available_tools=available_tools, provider=provider
+    )
 
 
 FLASH_FULL = frozenset({"manage_app", "wait_for_delay", "click_sequence", "click", "swipe"})
@@ -179,6 +181,27 @@ def test_flash_full_set_keeps_both_segments():
     out = _render_flash(FLASH_FULL)
     assert "**App Launching**" in out
     assert "**Timed Waiting & Transitions**" in out
+    assert "{%" not in out
+
+
+def test_flash_reasoning_default_keeps_one_short_paragraph():
+    out = _render_flash(FLASH_FULL)
+    assert (
+        "your reply carries one short paragraph of connected prose reflecting those three"
+        " phases; that written text is kept in the execution history and shown to the user."
+    ) in out
+    assert "two short sentences" not in out
+    assert _render_flash(FLASH_FULL, provider="google") == out
+
+
+def test_flash_reasoning_claude_code_limits_to_two_sentences():
+    out = _render_flash(FLASH_FULL, provider="claude_code")
+    assert "at most two short sentences" in out
+    assert "from Turn 2 on; Turn 1 also carries the full milestone breakdown" in out
+    assert "on-screen details you must keep for later turns" in out
+    assert "**Turn 1 Only (Initial Planning)**" in out
+    assert "you must explicitly verbalize" in out
+    assert "one short paragraph" not in out
     assert "{%" not in out
 
 

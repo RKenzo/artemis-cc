@@ -22,6 +22,7 @@ import pytest
 from langchain_core.messages import HumanMessage, ToolMessage
 
 from artemis.tools.tool_wrapper import (
+    llm_provider_name,
     resolve_image_carrier,
     split_multimodal_result,
     tool_result_messages,
@@ -62,6 +63,14 @@ def test_resolve_image_carrier_accepts_enums_and_endpoint_less_llms():
     assert resolve_image_carrier(_Provider.GOOGLE) == "tool"
     assert resolve_image_carrier(_llm(_Provider.VERTEX_AI)) == "human"
     assert resolve_image_carrier(SimpleNamespace()) == "human"
+
+
+def test_llm_provider_name_reads_strings_enums_and_llms():
+    assert llm_provider_name("Claude_Code") == "claude_code"
+    assert llm_provider_name(_Provider.GOOGLE) == "google"
+    assert llm_provider_name(_llm(_Provider.VERTEX_AI)) == "vertexai"
+    assert llm_provider_name(None) == ""
+    assert llm_provider_name(SimpleNamespace()) not in {"google", "vertexai", "claude_code", ""}
 
 
 def test_split_multimodal_result():
