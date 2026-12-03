@@ -677,6 +677,12 @@ def test_default_scrub_keeps_rewriting_the_previous_tail():
     assert renders[1][: len(renders[0])] != renders[0]
 
 
+@pytest.mark.parametrize("every", [0, -2])
+def test_non_positive_scrub_batch_falls_back_to_every_turn(every):
+    ledger = TranscriptLedger(step_memory=_ready_service(12), scrub_every_turns=every)
+    assert ledger._scrub_every_turns == 1
+
+
 def test_chunker_runs_only_on_batch_renders():
     ledger = TranscriptLedger(step_memory=_ready_service(12), scrub_every_turns=3)
     calls: list[int] = []

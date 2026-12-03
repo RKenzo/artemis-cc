@@ -513,6 +513,59 @@ async def test_run_builds_prompt_from_ledger_with_session_offsets(mock_context):
     assert ledger.unchunked_turns()[0]["step_keys"] == ["tc1", "tc2"]
 
 
+def _click(tc_id):
+    return AIMessage(
+        content="Tapping.",
+        tool_calls=[
+            {
+                "name": "click",
+                "args": {"target": [500, 600], "target_description": "Settings"},
+                "id": tc_id,
+            }
+        ],
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider", "sent_history_stable", "prompt_rule"),
+    [
+        (ModelProvider.CLAUDE_CODE, True, "two short sentences"),
+        (ModelProvider.GOOGLE, False, "one short paragraph"),
+    ],
+)
+async def test_run_wires_the_provider_into_prompt_and_ledger(
+    mock_context, provider, sent_history_stable, prompt_rule
+):
+    """``run`` resolves the LLM before building the prompt and the ledger: on
+    claude_code the third request starts with the second one unchanged (the
+    previous tail keeps its UI list between batches); on Gemini the per-turn
+    scrub rewrites it."""
+    responses = [_click("tc1"), _click("tc2"), _report()]
+    with (
+        patch("artemis.controllers.unified_controller.get_driver"),
+        patch(
+            "artemis.agents.flash.runner.capture_screenshot_and_parse_ui",
+            AsyncMock(return_value=_INITIAL_OBSERVATION),
+        ),
+    ):
+        runner = _make_runner(mock_context, responses, max_turns=0)
+        runner._init_llm = Mock(return_value=_provider_llm(provider))
+        sent: list[list[str]] = []
+        record = runner._invoke_model.side_effect
+
+        async def _snapshot(llm, tools, messages):
+            sent.append([m.model_dump_json() for m in messages])
+            return await record(llm, tools, messages)
+
+        runner._invoke_model.side_effect = _snapshot
+        await runner.run(State(initial_goal="Open Settings"))
+
+    assert len(sent) == 3
+    assert prompt_rule in runner.calls[0]["messages"][0].content
+    assert (sent[2][: len(sent[1])] == sent[1]) is sent_history_stable
+
+
 @pytest.mark.asyncio
 async def test_run_failed_action_turn_ends_with_the_error_result(mock_context):
     """A failed action is the one case worth a result message: it carries the
