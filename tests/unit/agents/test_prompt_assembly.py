@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified by RKenzo, 2026: cover the until_stable guidance of the Flash prompt.
 
 """Prompt assembly tests: full-set output is byte-stable, absent tools leave no trace."""
 
@@ -178,6 +180,13 @@ def test_flash_full_set_keeps_both_segments():
     assert "**App Launching**" in out
     assert "**Timed Waiting & Transitions**" in out
     assert "{%" not in out
+
+
+def test_flash_timed_waiting_teaches_until_stable():
+    out = _render_flash(FLASH_FULL)
+    assert "`until_stable: true`" in out
+    assert "video playback" in out
+    assert "until_stable" not in _render_flash(FLASH_FULL - {"wait_for_delay"})
 
 
 def test_flash_without_manage_app_drops_app_launching():
