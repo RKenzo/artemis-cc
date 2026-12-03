@@ -14,10 +14,13 @@
 
 """Chat model backed by the local Claude Code CLI (``claude -p``).
 
-Every call spawns one ``claude -p`` process that authenticates with the
-user's Claude subscription (``ANTHROPIC_API_KEY`` is only kept when
-``ARTEMIS_CLAUDE_CODE_USE_API_KEY=1``, billing the Anthropic API): the conversation
-travels on stdin as a single stream-json user message (images as base64 blocks) and the
+Every call spawns one ``claude -p`` process. By default only a Claude subscription login
+is accepted: any other ``apiKeySource`` (an API key or a Console account) fails with 401,
+and ``ANTHROPIC_API_KEY`` is dropped from the child environment. With
+``ARTEMIS_CLAUDE_CODE_USE_API_KEY=1`` any ``claude`` login is accepted (a Console account is
+billed on the Anthropic API) and ``ANTHROPIC_API_KEY`` is kept, so billing and rate limits
+belong to the Console organization that owns the key; without the key, runs stay on the
+subscription. The conversation travels on stdin as a single stream-json user message (images as base64 blocks) and the
 answer is read from the stream-json ``result`` line. Tool calling is emulated
 with ``--json-schema``: the bound tool catalog goes into the system prompt and
 the model answers ``{text, tool_calls[{name, args}]}``, which is re-validated
@@ -95,7 +98,7 @@ class ClaudeCodeError(Exception):
 
 
 def api_key_opted_in() -> bool:
-    """Whether ``ARTEMIS_CLAUDE_CODE_USE_API_KEY`` is exactly ``"1"`` (bill the API key)."""
+    """Whether ``ARTEMIS_CLAUDE_CODE_USE_API_KEY`` is exactly ``"1"`` (accept any ``claude`` login)."""
     return os.environ.get(API_KEY_OPT_IN_ENV) == "1"
 
 
@@ -332,7 +335,7 @@ class ChatClaudeCode(BaseChatModel):
             raise ClaudeCodeError(
                 f"Claude Code authenticated with apiKeySource={api_key_source!r} instead of"
                 " the subscription; remove the API key from its environment/settings,"
-                f" or set {API_KEY_OPT_IN_ENV}=1 to bill the Anthropic API",
+                f" or set {API_KEY_OPT_IN_ENV}=1 to accept it (billed on the Anthropic API)",
                 status_code=401,
             )
         result_data = result or {}
