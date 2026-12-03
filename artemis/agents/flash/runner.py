@@ -38,6 +38,11 @@ marked ephemeral: the ledger's scrub edge deletes them once the message leaves
 the recent window, so they never reach the frozen history or a chunk capsule.
 The verbatim body of a user instruction is the exception: it stays in the
 active window until its turn is chunked, whose user lines then carry it on.
+
+On the claude_code provider the reasoning is capped at two sentences (Turn 1
+keeps the milestone breakdown) and the ledger runs the scrub edge and chunk
+compression once every three turns, so the prompt already sent stays a
+byte-identical, block-aligned prefix that the CLI prompt cache can read.
 """
 
 import asyncio
@@ -101,6 +106,8 @@ from artemis.utils.coordinates import (
 from third_party.mobile_use.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+_CLAUDE_CODE_SCRUB_EVERY_TURNS = 3
 
 _NO_TOOL_CALL_NOTICE = (
     "You did not call any tools last turn. Please make progress by calling an"
@@ -242,7 +249,8 @@ class FlashRunner:
         the observation headers, the chunk ledger lines and the video
         analyzer's action timeline share one origin. L2/L3 chunk compression
         needs DataEngine step records; without an engine the ledger runs
-        scrub-edge-only.
+        scrub-edge-only. On the claude_code provider the scrub edge and chunker
+        run in batches (see module docstring).
         """
         engine = getattr(self.ctx, "data_engine", None)
         session_start = getattr(engine, "session_start_time", None) if engine else None
@@ -257,6 +265,7 @@ class FlashRunner:
             context_budget_tokens=getattr(cfg, "context_budget_tokens", None),
             start_ratio=getattr(cfg, "start_ratio", None),
             session_start=session_start if isinstance(session_start, (int, float)) else None,
+            scrub_every_turns=_CLAUDE_CODE_SCRUB_EVERY_TURNS if self._is_claude_code() else 1,
         )
         if engine is not None:
             try:

@@ -182,6 +182,19 @@ def test_system_prompt_follows_the_llm_provider(mock_context):
         assert "one short paragraph" in runner._render_system_prompt(runner._get_tools())
 
 
+def test_claude_code_ledger_batches_the_scrub(mock_context):
+    with patch("artemis.controllers.unified_controller.get_driver"):
+        runner = FlashRunner(mock_context, goal="g")
+        runner._llm = _provider_llm(ModelProvider.CLAUDE_CODE)
+        assert runner._build_ledger()._scrub_every_turns == 3
+
+        runner._llm = _provider_llm(ModelProvider.GOOGLE)
+        assert runner._build_ledger()._scrub_every_turns == 1
+
+        runner._llm = None
+        assert runner._build_ledger()._scrub_every_turns == 1
+
+
 # ---------------------------------------------------------------------------
 # Turn limit: unbounded by default, explicit caps honoured
 # ---------------------------------------------------------------------------
