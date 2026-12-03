@@ -14,6 +14,7 @@
 
 """Unit tests for Artemis MCP Tools."""
 
+import asyncio
 import inspect
 import json
 import os
@@ -655,3 +656,82 @@ async def test_mobile_inspect_trace_search_uses_the_shared_history_search(temp_t
 
     empty = await mobile_inspect_trace(action="search", trace_id=trace_id)
     assert empty["error"] == "Missing parameter"
+
+
+def _run_queue_worker(trace_id, report, monkeypatch):
+    """Run the queue worker's ``execute_task`` with ``run_automation`` returning ``report``."""
+    from artemis.interfaces.cli.commands.run import execute_task
+
+    monkeypatch.setenv("ARTEMIS_SESSION_ID", trace_id)
+    monkeypatch.setenv("ARTEMIS_TASK_INGRESS", "mcp")
+    monkeypatch.setattr("artemis.interfaces.cli.commands.run.new_default_config_builder", MagicMock)
+    run_automation = report if isinstance(report, AsyncMock) else AsyncMock(return_value=report)
+    monkeypatch.setattr("artemis.interfaces.cli.commands.run.run_automation", run_automation)
+    asyncio.run(execute_task("goal", device_serial="emulator-5554", session_id=trace_id))
+
+
+def _persist_queue_terminal(trace_id, db_status, manual_stop=False):
+    """Run the daemon's terminal-status persistence for a queue session."""
+    from apps.admin_console.services.task_queue_service import TaskQueueService
+
+    with patch("apps.admin_console.services.task_queue_service.session_repo") as repo:
+        repo.get_session_status.return_value = db_status
+        repo.update_session_status.return_value = True
+        asyncio.run(TaskQueueService._persist_terminal_session_status(trace_id, 0, manual_stop))
+
+
+def test_mobile_manage_task_returns_queue_worker_report(temp_trace_env, monkeypatch):
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+    report = {"status": "completed", "explanation": "Battery is 80%"}
+
+    _run_queue_worker(trace_id, report, monkeypatch)
+    _persist_queue_terminal(trace_id, "completed")
+
+    res = mobile_manage_task(action="status", trace_id=trace_id)
+    assert res["status"] == "completed"
+    assert res["result"] == report
+
+
+def test_mobile_manage_task_queue_failed_keeps_error_without_result(temp_trace_env, monkeypatch):
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+
+    _run_queue_worker(trace_id, {"status": "failed", "explanation": "x"}, monkeypatch)
+    _persist_queue_terminal(trace_id, "failed")
+
+    res = mobile_manage_task(action="status", trace_id=trace_id)
+    assert res["status"] == "failed"
+    assert "result" not in res
+    assert res["error"] is None
+
+
+def test_mobile_manage_task_queue_cancelled_has_no_result(temp_trace_env, monkeypatch):
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+
+    with pytest.raises(asyncio.CancelledError):
+        _run_queue_worker(trace_id, AsyncMock(side_effect=asyncio.CancelledError()), monkeypatch)
+    _persist_queue_terminal(trace_id, "running", manual_stop=True)
+
+    res = mobile_manage_task(action="status", trace_id=trace_id)
+    assert res["status"] == "cancelled"
+    assert "result" not in res
+    assert trace_store.read_status(trace_id)["result"] is None
+
+
+def test_execute_task_without_status_json_writes_nothing(temp_trace_env, monkeypatch):
+    trace_id = str(uuid.uuid4())
+
+    _run_queue_worker(trace_id, {"status": "completed", "explanation": "ok"}, monkeypatch)
+
+    assert not os.path.exists(trace_store.get_status_path(trace_id))
+
+
+def test_execute_task_none_result_keeps_status_json_result_null(temp_trace_env, monkeypatch):
+    trace_id = str(uuid.uuid4())
+    trace_store.init_trace(trace_id, "Battery", "flash")
+
+    _run_queue_worker(trace_id, None, monkeypatch)
+
+    assert trace_store.read_status(trace_id)["result"] is None
